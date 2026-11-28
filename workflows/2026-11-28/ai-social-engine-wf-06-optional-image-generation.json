@@ -1,0 +1,470 @@
+{
+  "name": "AI Social Engine — WF-06 Optional Image Generation",
+  "nodes": [
+    {
+      "id": "1ddc81d1-20e9-4916-aa7d-57dc05aaac0f",
+      "name": "Image Generation Request",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "image_prompt",
+              "type": "string"
+            },
+            {
+              "name": "content_idea_id",
+              "type": "string"
+            },
+            {
+              "name": "image_url",
+              "type": "string"
+            },
+            {
+              "name": "image_source",
+              "type": "string"
+            },
+            {
+              "name": "image_fallback_url",
+              "type": "string"
+            },
+            {
+              "name": "image_fallback_source",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "15fb48ce-ef21-4030-bae0-4eeb863350f7",
+      "name": "Prepare Image Generation Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const input=$input.first()?.json||{};\nconst base=String(input.image_prompt||input.imagePrompt||'').trim();\nif(!base)throw new Error('Image generation requires a non-empty image_prompt.');\nconst imageUrl=String(input.image_url||'').trim();\nconst fallbackUrl=String(input.image_fallback_url||'').trim();\nconst useOfficialImage=/^https:\\/\\//i.test(imageUrl)||/^https:\\/\\//i.test(fallbackUrl);\nconst constraints=' Create a contextual editorial illustration for the exact engineering scenario described above. Show the concrete problem, workflow, architecture or practical method in a visually understandable way. Make it specific and relatable to software/AI engineers, with a clear focal point and clean composition. Avoid generic glowing brains, random circuit boards, robots, stock-photo aesthetics or decorative tech backgrounds. No readable text, letters, logos, brand marks, watermarks, fake product UI, screenshots, invented dashboards or fabricated data.';\nconst id=String(input.content_idea_id||'social').replace(/[^a-zA-Z0-9_-]/g,'-').slice(0,48);\nreturn [{json:{...input,imagePrompt:(base+constraints).slice(0,2048),fileName:'ai-social-'+id+'.jpg',mimeType:'image/jpeg',model:'@cf/black-forest-labs/flux-1-schnell',steps:4,useOfficialImage,image_url:imageUrl,image_fallback_url:fallbackUrl,image_source:String(input.image_source||'contextual_generated_visual'),image_fallback_source:String(input.image_fallback_source||'contextual_generated_visual')}}];"
+      }
+    },
+    {
+      "id": "e6cf9014-f613-4b34-b836-0abb135961ae",
+      "name": "Generate Original Image — Cloudflare FLUX",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.cloudflare.com/client/v4/accounts/961ec373e241220f7130dbd3abed2c34/ai/run/@cf/black-forest-labs/flux-1-schnell",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { prompt: $json.imagePrompt, steps: $json.steps } }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 300000
+        }
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "w8ECJXuHHQwGyyYI",
+          "name": "Clodflare worker ai"
+        }
+      }
+    },
+    {
+      "id": "0e2fafa0-451b-42d2-8cb5-03fffb98b49c",
+      "name": "Validate Generated Image Binary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const item=$input.first()||{json:{}};\nconst prompt=$('Prepare Image Generation Prompt').first().json;\nconst base64=item.json?.result?.image;\nif(typeof base64!=='string'||base64.length<1000)throw new Error('Cloudflare Workers AI did not return a valid result.image Base64 payload.');\nconst buffer=Buffer.from(base64,'base64');\nif(buffer.length<10000)throw new Error('Generated image payload is unexpectedly small: '+buffer.length+' bytes.');\nconst binaryData=await this.helpers.prepareBinaryData(buffer,prompt.fileName,'image/jpeg');\nreturn [{json:{...prompt,imageSize:buffer.length},binary:{data:binaryData}}];"
+      }
+    },
+    {
+      "id": "e3f37201-36c8-49a8-80ab-78399c5ed496",
+      "name": "Join Upload URL and Image Binary",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1120,
+        0
+      ],
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "numberInputs": 2
+      }
+    },
+    {
+      "id": "9df8bec9-089e-4c67-a34f-e6fd26645b17",
+      "name": "Request Zernio Media Upload URL",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        896,
+        80
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://zernio.com/api/v1/media/presign",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { filename: $json.fileName, contentType: $json.mimeType, size: $json.imageSize } }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "Cs2fwFKjbiJmWaWR",
+          "name": "Zernio API"
+        }
+      }
+    },
+    {
+      "id": "8721a070-cd5a-44e6-9e0d-4dafffdd47e9",
+      "name": "Upload Generated Image to Zernio Storage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1344,
+        0
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $json.uploadUrl }}",
+        "authentication": "none",
+        "sendBody": true,
+        "contentType": "binaryData",
+        "inputDataFieldName": "data",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "={{ $json.mimeType || 'image/jpeg' }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 120000
+        }
+      }
+    },
+    {
+      "id": "2ad2081a-aa31-448f-91c0-e18811f382bf",
+      "name": "Return Published Image Asset URL",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1568,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const prompt=$('Prepare Image Generation Prompt').first().json;const prepared=$('Prepare Official Image Binary').isExecuted?$('Prepare Official Image Binary').first().json:$('Validate Generated Image Binary').first().json;const upload=$('Request Zernio Media Upload URL').first().json;const url=String(upload.publicUrl||'');if(!url.startsWith('https://'))throw new Error('Zernio did not return a public HTTPS media URL.');return [{json:{content_idea_id:prompt.content_idea_id||null,image_status:'uploaded',image_url:url,image_type:'image',image_prompt:prompt.imagePrompt,image_model:prepared.model||prompt.model,image_source:prepared.imageSource||'flux_generated',image_size_bytes:prepared.imageSize||null,media_host:'Zernio',media_temporary_retention_days:7}}];"
+      }
+    },
+    {
+      "id": "f784f46a-a56b-4c70-89e2-dee4f54efa6a",
+      "name": "Has Official Repository Image?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        448,
+        96
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.useOfficialImage ? 'yes' : 'no' }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "yes"
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "6d26e4c7-8a05-4884-b251-21978b69b109",
+      "name": "Download Official Repository Image",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        672,
+        -32
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.image_url }}",
+        "authentication": "none",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "b2766e0f-8765-4858-b9f3-cc012e13edef",
+      "name": "Prepare Official Image Binary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        -32
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const item=$input.first()||{json:{},binary:{}};\nconst prompt=$('Prepare Image Generation Prompt').first().json;\nconst buffer=await this.helpers.getBinaryDataBuffer(0,'data');\nif(!buffer||buffer.length<5000)throw new Error('Official repository image download is empty or too small.');\nlet mime='';\nif(buffer.length>=8&&buffer[0]===0x89&&buffer[1]===0x50&&buffer[2]===0x4e&&buffer[3]===0x47)mime='image/png';\nelse if(buffer.length>=3&&buffer[0]===0xff&&buffer[1]===0xd8&&buffer[2]===0xff)mime='image/jpeg';\nelse if(buffer.length>=6&&buffer.toString('ascii',0,3)==='GIF')mime='image/gif';\nelse if(buffer.length>=12&&buffer.toString('ascii',0,4)==='RIFF'&&buffer.toString('ascii',8,12)==='WEBP')mime='image/webp';\nelse throw new Error('Official repository asset is not a supported PNG, JPEG, GIF or WebP image.');\nconst ext=mime==='image/png'?'.png':mime==='image/webp'?'.webp':mime==='image/gif'?'.gif':'.jpg';\nconst fallbackUsed=$('Download Fallback Repository Image').isExecuted;\nconst fileName='ai-social-'+String(prompt.content_idea_id||'repo').replace(/[^a-zA-Z0-9_-]/g,'-').slice(0,40)+ext;\nconst binaryData=await this.helpers.prepareBinaryData(buffer,fileName,mime);\nreturn [{json:{...prompt,fileName,mimeType:mime,imageSize:buffer.length,imageSource:fallbackUsed?prompt.image_fallback_source:prompt.image_source,model:'official_repository_asset'},binary:{data:binaryData}}];"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "fccc1ff8-1036-4347-abc7-7d602bdcbedb",
+      "name": "Download Fallback Repository Image",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        896,
+        96
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.image_fallback_url }}",
+        "authentication": "none",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "onError": "continueErrorOutput"
+    }
+  ],
+  "connections": {
+    "Image Generation Request": {
+      "main": [
+        [
+          {
+            "node": "Prepare Image Generation Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Original Image — Cloudflare FLUX": {
+      "main": [
+        [
+          {
+            "node": "Validate Generated Image Binary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Generated Image Binary": {
+      "main": [
+        [
+          {
+            "node": "Join Upload URL and Image Binary",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Request Zernio Media Upload URL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Join Upload URL and Image Binary": {
+      "main": [
+        [
+          {
+            "node": "Upload Generated Image to Zernio Storage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Request Zernio Media Upload URL": {
+      "main": [
+        [
+          {
+            "node": "Join Upload URL and Image Binary",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Upload Generated Image to Zernio Storage": {
+      "main": [
+        [
+          {
+            "node": "Return Published Image Asset URL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Image Generation Prompt": {
+      "main": [
+        [
+          {
+            "node": "Has Official Repository Image?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Official Repository Image?": {
+      "main": [
+        [
+          {
+            "node": "Download Official Repository Image",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Generate Original Image — Cloudflare FLUX",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Official Repository Image": {
+      "main": [
+        [
+          {
+            "node": "Prepare Official Image Binary",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Download Fallback Repository Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Official Image Binary": {
+      "main": [
+        [
+          {
+            "node": "Join Upload URL and Image Binary",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Request Zernio Media Upload URL",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Generate Original Image — Cloudflare FLUX",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Fallback Repository Image": {
+      "main": [
+        [
+          {
+            "node": "Prepare Official Image Binary",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Generate Original Image — Cloudflare FLUX",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  }
+}
