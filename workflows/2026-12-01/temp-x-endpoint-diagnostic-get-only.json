@@ -1,0 +1,63 @@
+{
+  "name": "TEMP — X Endpoint Diagnostic (GET only)",
+  "nodes": [
+    {
+      "id": "5dff41de-47d8-475b-9f4a-259ac90dafdf",
+      "name": "Manual X Endpoint Check",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "90fdd729-633a-4a1a-be8a-34646386b43f",
+      "name": "GET Zernio Connected Accounts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://zernio.com/api/v1/accounts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "Cs2fwFKjbiJmWaWR",
+          "name": "Zernio API"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Manual X Endpoint Check": {
+      "main": [
+        [
+          {
+            "node": "GET Zernio Connected Accounts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  }
+}
