@@ -1,0 +1,1568 @@
+{
+  "name": "AI Social Engine — WF-08 Approved Publishing Worker",
+  "nodes": [
+    {
+      "id": "826e2b82-8a45-425d-90c5-896070f85348",
+      "name": "Manual Publisher Run",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "7e2ec606-965f-4f58-81e9-2ba841ed7566",
+      "name": "Read Approved Platform Variants",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "getAll",
+        "tableId": "post_variants",
+        "returnAll": false,
+        "limit": 100,
+        "orderBy": "created_at.asc",
+        "filterType": "manual",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "approval_status",
+              "condition": "eq",
+              "keyValue": "approved"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "11f55f6c-7e22-4ab0-a40e-56e7ce4b0ede",
+      "name": "Read Existing Publish Jobs",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "getAll",
+        "tableId": "publish_jobs",
+        "returnAll": false,
+        "limit": 100,
+        "orderBy": "created_at.desc",
+        "filterType": "none"
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "id": "041e5528-a0f4-496d-9ef0-8105f7576b33",
+      "name": "Create Jobs Missing from Approved Variants",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const variants=$('Read Approved Platform Variants').all().map(x=>x.json).filter(v=>v&&v.id&&v.approval_status==='approved');\nconst jobs=$('Read Existing Publish Jobs').all().map(x=>x.json).filter(j=>j&&j.variant_id);\nconst existing=new Set(jobs.map(j=>String(j.variant_id)));\nreturn variants.filter(v=>!existing.has(String(v.id))).map(v=>({json:{variant_id:v.id,platform:v.platform,status:'queued',idempotency_key:v.id}}));"
+      }
+    },
+    {
+      "id": "63ecf34e-149c-46b5-8703-9a392242c21e",
+      "name": "Create Missing Publish Job",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        896,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "create",
+        "tableId": "publish_jobs",
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "variant_id",
+              "fieldValue": "={{ $json.variant_id }}"
+            },
+            {
+              "fieldId": "platform",
+              "fieldValue": "={{ $json.platform }}"
+            },
+            {
+              "fieldId": "status",
+              "fieldValue": "queued"
+            },
+            {
+              "fieldId": "idempotency_key",
+              "fieldValue": "={{ $json.idempotency_key }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "80529442-e2b0-41ae-b200-8290a483f0de",
+      "name": "Read Next Queued Publish Job",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        224,
+        192
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "getAll",
+        "tableId": "publish_jobs",
+        "returnAll": false,
+        "limit": 1,
+        "orderBy": "created_at.asc",
+        "filterType": "manual",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "queued"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "6d8de0e8-4eef-480f-bdda-64e2bdf31907",
+      "name": "Get Approved Variant for Job",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        448,
+        192
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "tableId": "post_variants",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "keyValue": "={{ $json.variant_id }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "d755e2a7-53b5-461a-954e-ff5fb1469a7b",
+      "name": "Get Platform Publishing Setting",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        672,
+        192
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "tableId": "platform_settings",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "platform",
+              "keyValue": "={{ $(\"Read Next Queued Publish Job\").first().json.platform }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "c2ce0829-9ea9-4164-8b3d-832733641554",
+      "name": "Is Platform Publishing Enabled?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        896,
+        192
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.publishing_enabled ? \"yes\" : \"no\" }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "yes"
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "99baf6b1-2573-4f0c-a1e6-f91fdd7d4bfe",
+      "name": "Fetch Zernio Connected Accounts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1120,
+        96
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://zernio.com/api/v1/accounts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "Cs2fwFKjbiJmWaWR",
+          "name": "Zernio API"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "47bdacaa-ad12-4902-9c74-69988192bfe5",
+      "name": "Prepare and Validate Zernio Publish Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        96
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const job=$('Read Next Queued Publish Job').first().json;\nconst variant=$('Get Approved Variant for Job').first().json;\nconst accounts=Array.isArray($json.accounts)?$json.accounts:(Array.isArray($json.body?.accounts)?$json.body.accounts:[]);\nconst target=job.platform==='x'?'twitter':'linkedin';\nconst account=accounts.find(a=>a.platform===target&&a.isActive===true&&a.enabled!==false&&a.needsReconnection!==true);\nif(!account)return [{json:{ready:false,job_id:job.id,error:'No active, post-capable Zernio '+target+' account was returned by GET /accounts.'}}];\nif(!variant.body||!String(variant.body).trim())return [{json:{ready:false,job_id:job.id,error:'Approved platform variant has an empty body.'}}];\nconst payload={content:variant.body,platforms:[{platform:target,accountId:account._id}],publishNow:true};\nif(variant.media_asset_url)payload.mediaItems=[{type:'image',url:variant.media_asset_url}];\nreturn [{json:{ready:true,job_id:job.id,variant_id:variant.id,platform:job.platform,account_id:account._id,idempotency_key:job.idempotency_key,payload}}];"
+      }
+    },
+    {
+      "id": "7f24a2c1-6f81-432a-95fb-16135ca9d8f8",
+      "name": "Zernio Request Ready?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1568,
+        96
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.ready ? \"yes\" : \"no\" }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "yes"
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "a1387cbc-013e-4d3d-8718-666b468c7f5c",
+      "name": "Mark Publish Job In Progress",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1792,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "tableId": "publish_jobs",
+        "filterType": "manual",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $json.job_id }}"
+            },
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "queued"
+            }
+          ]
+        },
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "status",
+              "fieldValue": "publishing"
+            },
+            {
+              "fieldId": "attempt_count",
+              "fieldValue": "={{ $(\"Read Next Queued Publish Job\").first().json.attempt_count + 1 }}"
+            },
+            {
+              "fieldId": "last_attempt_at",
+              "fieldValue": "={{ $now.toISO() }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "e7efe17f-3afb-4922-99eb-bb70e6f9e743",
+      "name": "Publish Approved Post via Zernio",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2016,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://zernio.com/api/v1/posts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $(\"Prepare and Validate Zernio Publish Request\").first().json.idempotency_key }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ $(\"Prepare and Validate Zernio Publish Request\").first().json.payload }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 120000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "Cs2fwFKjbiJmWaWR",
+          "name": "Zernio API"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "0f57f802-a503-4853-8888-bb7f9e797206",
+      "name": "Parse Zernio Publish Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2240,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const response=$json.body||$json;\nconst post=response.post||response;\nconst target=$('Prepare and Validate Zernio Publish Request').first().json.platform==='x'?'twitter':'linkedin';\nconst result=(Array.isArray(post.platforms)?post.platforms:[]).find(p=>p.platform===target)||(post.platforms||[])[0]||{};\nconst rawStatus=String(result.status||post.status||'').toLowerCase();\nconst status=rawStatus==='published'?'published':rawStatus==='scheduled'?'scheduled':'failed';\nconst job=$('Read Next Queued Publish Job').first().json;\nreturn [{json:{job_id:job.id,status,provider_post_id:String(post._id||post.id||''),provider_post_url:String(result.platformPostUrl||''),published_at:result.publishedAt||post.publishedAt||null,last_error:status==='failed'?'Zernio returned unexpected post status: '+rawStatus:null}}];"
+      }
+    },
+    {
+      "id": "568a384b-5cce-44d2-9d65-27fc71df7ca1",
+      "name": "Save Zernio Publish Outcome",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2464,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "tableId": "publish_jobs",
+        "filterType": "manual",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $json.job_id }}"
+            },
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "publishing"
+            }
+          ]
+        },
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "status",
+              "fieldValue": "={{ $json.status }}"
+            },
+            {
+              "fieldId": "provider_post_id",
+              "fieldValue": "={{ $json.provider_post_id || null }}"
+            },
+            {
+              "fieldId": "provider_post_url",
+              "fieldValue": "={{ $json.provider_post_url || null }}"
+            },
+            {
+              "fieldId": "published_at",
+              "fieldValue": "={{ $json.published_at }}"
+            },
+            {
+              "fieldId": "last_error",
+              "fieldValue": "={{ $json.last_error }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "4cd74d21-bad5-420c-a251-2dbeb013c5af",
+      "name": "Mark Job Failed — Account Readiness",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1792,
+        192
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "tableId": "publish_jobs",
+        "filterType": "manual",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $json.job_id }}"
+            },
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "queued"
+            }
+          ]
+        },
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "status",
+              "fieldValue": "failed"
+            },
+            {
+              "fieldId": "last_error",
+              "fieldValue": "={{ $json.error }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "1422e1e7-af2e-47b3-93df-6fb51db0e204",
+      "name": "Move Disabled Platform Job to Funding Hold",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        288
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "tableId": "publish_jobs",
+        "filterType": "manual",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $(\"Read Next Queued Publish Job\").first().json.id }}"
+            },
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "queued"
+            }
+          ]
+        },
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "status",
+              "fieldValue": "awaiting_funding"
+            },
+            {
+              "fieldId": "last_error",
+              "fieldValue": "={{ $json.hold_reason || \"Platform publishing is disabled in platform_settings.\" }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "3529a487-bc76-4aa9-b192-bc165fceb25e",
+      "name": "Read Jobs Awaiting Funding",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        224,
+        384
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "getAll",
+        "tableId": "publish_jobs",
+        "returnAll": false,
+        "limit": 100,
+        "orderBy": "created_at.asc",
+        "filterType": "manual",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "awaiting_funding"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "b833b48e-7a7e-478e-974f-54e7ac996515",
+      "name": "Read Current Platform Settings",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        448,
+        384
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "getAll",
+        "tableId": "platform_settings",
+        "returnAll": false,
+        "limit": 10,
+        "filterType": "none"
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "3d563cdb-934f-4292-bfb5-1a40befeabe0",
+      "name": "Select Funding Holds That Can Be Released",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        384
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const jobs=$('Read Jobs Awaiting Funding').all().map(x=>x.json).filter(j=>j&&j.id);\nconst settings=$('Read Current Platform Settings').all().map(x=>x.json).filter(s=>s&&s.platform);\nreturn jobs.filter(j=>settings.some(s=>s.platform===j.platform&&s.publishing_enabled===true)).map(j=>({json:{job_id:j.id,platform:j.platform}}));"
+      }
+    },
+    {
+      "id": "21d1d1e0-8606-466d-87d5-d6844e7965e7",
+      "name": "Release Jobs After Platform Funding Is Enabled",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        896,
+        384
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "tableId": "publish_jobs",
+        "filterType": "manual",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $json.job_id }}"
+            },
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "awaiting_funding"
+            }
+          ]
+        },
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "status",
+              "fieldValue": "queued"
+            },
+            {
+              "fieldId": "last_error",
+              "fieldValue": "={{ null }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "4328ba91-1f23-4e26-876b-189fb53d5c29",
+      "name": "Every 5 Minutes Publisher Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        384
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "6757c12f-4ae2-433b-92e9-db95fba5303c",
+      "name": "Classify Zernio Publish Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2464,
+        496
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const job=$('Read Next Queued Publish Job').first().json;\nconst err=$json.error||$json;\nconst body=$json.body||err.body||err.response?.body||{};\nconst statusCode=Number($json.statusCode||err.statusCode||err.response?.statusCode||0);\nconst code=String(body.code||err.code||'');\nconst message=String(body.error||err.message||'Zernio publish request failed').slice(0,1200);\nconst funding=statusCode===402||code==='insufficient_balance';\nreturn [{json:{job_id:job.id,platform:job.platform,status:funding?'awaiting_funding':'failed',last_error:'HTTP '+statusCode+' '+code+': '+message}}];"
+      }
+    },
+    {
+      "id": "f0004c13-fa07-482b-a70e-478ec16adf26",
+      "name": "Save Zernio Publish Error",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2688,
+        496
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "tableId": "publish_jobs",
+        "filterType": "manual",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $json.job_id }}"
+            },
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "publishing"
+            }
+          ]
+        },
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "status",
+              "fieldValue": "={{ $json.status }}"
+            },
+            {
+              "fieldId": "last_error",
+              "fieldValue": "={{ $json.last_error }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "16eab92a-74ef-4584-971c-a7fe2071fecc",
+      "name": "Send Publishing Outcome to Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2912,
+        384
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "7392605484",
+        "text": "={{ 'AI Social Engine: ' + String($json.platform || $('Read Next Queued Publish Job').first().json.platform).toUpperCase() + ' job ' + String($json.status || '').replace(/_/g,' ') + '. ' + String($json.provider_post_url || $json.last_error || 'No additional details.').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "C5JoAfPySvWPeFQK",
+          "name": "AI Social Engine Telegram"
+        }
+      },
+      "webhookId": "a9cb8262-11f8-418a-863b-3c7f3c282ba3"
+    },
+    {
+      "id": "5ff2cd09-114b-41b7-af10-89826b122d2c",
+      "name": "Read Stale Publishing Jobs",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        224,
+        816
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "getAll",
+        "tableId": "publish_jobs",
+        "returnAll": false,
+        "limit": 100,
+        "orderBy": "last_attempt_at.asc",
+        "filterType": "manual",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "publishing"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "4c3f9ba5-d8ed-4e8f-bde0-a8c73d9745ce",
+      "name": "Select Recoverable Publishing Jobs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        816
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const now=Date.now();\nreturn $input.all().map(x=>x.json).filter(j=>j&&j.id&&j.last_attempt_at&&Number.isFinite(new Date(j.last_attempt_at).getTime())&&new Date(j.last_attempt_at).getTime()<now-15*60*1000).map(j=>{\n const age=now-new Date(j.last_attempt_at).getTime();\n const withinSafeWindow=age<23*60*60*1000;\n return {json:{job_id:j.id,platform:j.platform,status:withinSafeWindow?'queued':'failed',last_error:withinSafeWindow?'Recovered stale publishing state; safe retry will reuse the same Zernio Idempotency-Key.':'Stale publishing state exceeded the 23-hour safety window; reconcile with Zernio before any retry.'}};\n});"
+      }
+    },
+    {
+      "id": "1bb990ae-80db-42bd-a92b-e03cd3d519bd",
+      "name": "Recover Stale Publishing Job",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        672,
+        816
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "tableId": "publish_jobs",
+        "filterType": "manual",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $json.job_id }}"
+            },
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "publishing"
+            }
+          ]
+        },
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "status",
+              "fieldValue": "={{ $json.status }}"
+            },
+            {
+              "fieldId": "last_error",
+              "fieldValue": "={{ $json.last_error }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "5406eb8c-39ea-45f0-bc5d-19f434cc43b6",
+      "name": "Notify Stale Job Recovery",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        896,
+        816
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "7392605484",
+        "text": "={{ 'AI Social Engine recovered a stale ' + String($json.platform).toUpperCase() + ' publish job. New status: ' + $json.status + '. ' + ($json.last_error || '') }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "C5JoAfPySvWPeFQK",
+          "name": "AI Social Engine Telegram"
+        }
+      },
+      "webhookId": "373a3a58-9a01-45e5-9c1b-f43d7aca0930"
+    },
+    {
+      "id": "b95ac04c-69c2-4eba-90bb-a4fde440dec7",
+      "name": "Read Posts Awaiting Approval",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        224,
+        640
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "getAll",
+        "tableId": "content_posts",
+        "returnAll": false,
+        "limit": 10,
+        "orderBy": "approval_deadline_at.asc",
+        "filterType": "manual",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "awaiting_approval"
+            },
+            {
+              "keyName": "approval_decision",
+              "condition": "eq",
+              "keyValue": "pending"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "7d85c659-5bdb-448d-b1ad-7c8e4957ca4b",
+      "name": "Select Six-Hour Expired Approvals",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        640
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const now=Date.now();\nreturn $input.all().map(x=>x.json).filter(p=>p&&p.id&&p.approval_decision==='pending'&&p.status==='awaiting_approval'&&p.approval_deadline_at&&Date.parse(p.approval_deadline_at)<=now).map(p=>({json:{post_id:p.id,title:p.central_message||'Daily post',deadline:p.approval_deadline_at}}));"
+      }
+    },
+    {
+      "id": "3afe1e35-eab7-4b49-a59d-3b8f94b0fd3f",
+      "name": "Mark Post Auto-Approved",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        672,
+        640
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "tableId": "content_posts",
+        "filterType": "manual",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $json.post_id }}"
+            },
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "awaiting_approval"
+            },
+            {
+              "keyName": "approval_decision",
+              "condition": "eq",
+              "keyValue": "pending"
+            }
+          ]
+        },
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "status",
+              "fieldValue": "approved"
+            },
+            {
+              "fieldId": "approval_decision",
+              "fieldValue": "auto_approved"
+            },
+            {
+              "fieldId": "approval_decided_at",
+              "fieldValue": "={{ $now.toISO() }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "b91cd84b-60c7-4e93-9934-04d6ddfd74f8",
+      "name": "Auto-Approve Both Platform Variants",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        896,
+        640
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "tableId": "post_variants",
+        "filterType": "manual",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "post_id",
+              "condition": "eq",
+              "keyValue": "={{ $('Select Six-Hour Expired Approvals').first().json.post_id }}"
+            },
+            {
+              "keyName": "approval_status",
+              "condition": "eq",
+              "keyValue": "pending"
+            }
+          ]
+        },
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "approval_status",
+              "fieldValue": "approved"
+            },
+            {
+              "fieldId": "approved_at",
+              "fieldValue": "={{ $now.toISO() }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "c79d9368-cd68-4c29-a1a5-7c231c852e5d",
+      "name": "Notify Owner of Auto-Approval",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1120,
+        640
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "7392605484",
+        "text": "={{ 'The six-hour approval window expired. The daily post has been automatically approved for LinkedIn and X. The publishing worker will process enabled platforms; X remains on funding hold until enabled. Post: ' + $('Select Six-Hour Expired Approvals').first().json.post_id }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "C5JoAfPySvWPeFQK",
+          "name": "AI Social Engine Telegram"
+        }
+      },
+      "webhookId": "b745f2ed-d2b0-4ea1-aec0-d98bb70666de"
+    }
+  ],
+  "connections": {
+    "Manual Publisher Run": {
+      "main": [
+        [
+          {
+            "node": "Read Approved Platform Variants",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read Next Queued Publish Job",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read Jobs Awaiting Funding",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read Stale Publishing Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Approved Platform Variants": {
+      "main": [
+        [
+          {
+            "node": "Read Existing Publish Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Existing Publish Jobs": {
+      "main": [
+        [
+          {
+            "node": "Create Jobs Missing from Approved Variants",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Jobs Missing from Approved Variants": {
+      "main": [
+        [
+          {
+            "node": "Create Missing Publish Job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Next Queued Publish Job": {
+      "main": [
+        [
+          {
+            "node": "Get Approved Variant for Job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Approved Variant for Job": {
+      "main": [
+        [
+          {
+            "node": "Get Platform Publishing Setting",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Platform Publishing Setting": {
+      "main": [
+        [
+          {
+            "node": "Is Platform Publishing Enabled?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Platform Publishing Enabled?": {
+      "main": [
+        [
+          {
+            "node": "Fetch Zernio Connected Accounts",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Move Disabled Platform Job to Funding Hold",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Zernio Connected Accounts": {
+      "main": [
+        [
+          {
+            "node": "Prepare and Validate Zernio Publish Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare and Validate Zernio Publish Request": {
+      "main": [
+        [
+          {
+            "node": "Zernio Request Ready?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zernio Request Ready?": {
+      "main": [
+        [
+          {
+            "node": "Mark Publish Job In Progress",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Job Failed — Account Readiness",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Publish Job In Progress": {
+      "main": [
+        [
+          {
+            "node": "Publish Approved Post via Zernio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Publish Approved Post via Zernio": {
+      "main": [
+        [
+          {
+            "node": "Parse Zernio Publish Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Classify Zernio Publish Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Zernio Publish Result": {
+      "main": [
+        [
+          {
+            "node": "Save Zernio Publish Outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Jobs Awaiting Funding": {
+      "main": [
+        [
+          {
+            "node": "Read Current Platform Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Current Platform Settings": {
+      "main": [
+        [
+          {
+            "node": "Select Funding Holds That Can Be Released",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select Funding Holds That Can Be Released": {
+      "main": [
+        [
+          {
+            "node": "Release Jobs After Platform Funding Is Enabled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every 5 Minutes Publisher Schedule": {
+      "main": [
+        [
+          {
+            "node": "Read Approved Platform Variants",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read Next Queued Publish Job",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read Jobs Awaiting Funding",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read Stale Publishing Jobs",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read Posts Awaiting Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Zernio Publish Error": {
+      "main": [
+        [
+          {
+            "node": "Save Zernio Publish Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Zernio Publish Error": {
+      "main": [
+        [
+          {
+            "node": "Send Publishing Outcome to Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Zernio Publish Outcome": {
+      "main": [
+        [
+          {
+            "node": "Send Publishing Outcome to Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Job Failed — Account Readiness": {
+      "main": [
+        [
+          {
+            "node": "Send Publishing Outcome to Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Move Disabled Platform Job to Funding Hold": {
+      "main": [
+        [
+          {
+            "node": "Send Publishing Outcome to Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Stale Publishing Jobs": {
+      "main": [
+        [
+          {
+            "node": "Select Recoverable Publishing Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select Recoverable Publishing Jobs": {
+      "main": [
+        [
+          {
+            "node": "Recover Stale Publishing Job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recover Stale Publishing Job": {
+      "main": [
+        [
+          {
+            "node": "Notify Stale Job Recovery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Posts Awaiting Approval": {
+      "main": [
+        [
+          {
+            "node": "Select Six-Hour Expired Approvals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select Six-Hour Expired Approvals": {
+      "main": [
+        [
+          {
+            "node": "Mark Post Auto-Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Post Auto-Approved": {
+      "main": [
+        [
+          {
+            "node": "Auto-Approve Both Platform Variants",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auto-Approve Both Platform Variants": {
+      "main": [
+        [
+          {
+            "node": "Notify Owner of Auto-Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "timezone": "Africa/Lagos",
+    "saveExecutionProgress": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none"
+  }
+}
