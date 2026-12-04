@@ -1,0 +1,132 @@
+{
+  "name": "TEMP — X POST API Diagnostic (Draft Only)",
+  "nodes": [
+    {
+      "id": "e7e62efc-660f-4b29-892e-bd598f4b6d15",
+      "name": "Manual Safe X Publish API Check",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "b98b95a3-d128-4880-92a8-2ee5f22d8c1f",
+      "name": "POST X Draft Only (Never Publish)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://zernio.com/api/v1/posts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "ai-social-engine-x-diagnostic-20261128-1910"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": {
+          "content": "AI Social Engine X API diagnostic — temporary draft, not for publication.",
+          "platforms": [
+            {
+              "platform": "twitter",
+              "accountId": "6b0a9616706fc483b917218e"
+            }
+          ],
+          "isDraft": true
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "Cs2fwFKjbiJmWaWR",
+          "name": "Zernio API"
+        }
+      }
+    },
+    {
+      "id": "dc0acc28-17ed-45d4-8fd8-3d659d874e81",
+      "name": "DELETE Temporary X Diagnostic Draft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "method": "DELETE",
+        "url": "={{ 'https://zernio.com/api/v1/posts/' + ($json.body?.post?._id || $json.post?._id || $json._id) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "Cs2fwFKjbiJmWaWR",
+          "name": "Zernio API"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Manual Safe X Publish API Check": {
+      "main": [
+        [
+          {
+            "node": "POST X Draft Only (Never Publish)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST X Draft Only (Never Publish)": {
+      "main": [
+        [
+          {
+            "node": "DELETE Temporary X Diagnostic Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  }
+}
