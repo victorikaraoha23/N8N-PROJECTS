@@ -1,0 +1,92 @@
+{
+  "name": "AI Social Engine — Social Inbox Alerts",
+  "nodes": [
+    {
+      "id": "60182b55-b50d-4c04-aac7-d798f7d5abfc",
+      "name": "Receive Zernio Social Events",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "zernio-social-events-7f3b9d6c2a8e4f1b9c2d6e4a8b1f5c3",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "webhookId": "8b5649fc-f017-450b-9272-c28ee2e6c258"
+    },
+    {
+      "id": "7f092d8c-f761-47a1-9900-e428db43c6b6",
+      "name": "Format Human Reply Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const p=$json.body||$json;\nconst headers=$json.headers||{};\nconst supplied=String(headers['x-social-engine-token']||headers['X-Social-Engine-Token']||'');\nif(supplied!==\"x7f9b3c2a6d8e1f4b7c0d2a5e9f3b6c1\")return [];\nconst event=String(p.event||headers['x-zernio-event']||'').toLowerCase();\nif(!['comment.received','message.received'].includes(event))return [];\nconst comment=p.comment||{};\nconst message=p.message||{};\nconst post=p.post||{};\nconst conversation=p.conversation||{};\nconst account=p.account||{};\nconst platformRaw=String(account.platform||post.platform||comment.platform||message.platform||'').toLowerCase();\nif(!['linkedin','twitter','x'].includes(platformRaw))return [];\nconst platform=platformRaw==='twitter'?'X':platformRaw.toUpperCase();\nconst author=comment.author||message.sender||message.author||conversation.contact||p.author||{};\nconst authorName=String(author.name||author.username||author.handle||author.displayName||'Someone');\nconst body=String(comment.text||comment.message||message.text||p.text||p.message||'New interaction received.').slice(0,1800);\nconst postText=String(post.text||post.content||post.title||'').slice(0,500);\nconst postUrl=String(comment.url||comment.permalink||post.url||post.permalink||'');\nconst safe=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');\nconst label=event==='message.received'?'direct message':'comment/reply';\nconst lines=['New '+label+' on '+platform,'From: '+authorName,'',body];\nif(postText)lines.push('','On your post: '+postText);\nif(postUrl)lines.push('',postUrl);\nlines.push('','You can reply directly on the platform. No automatic reply was sent.');\nreturn [{json:{telegram_text:lines.map(safe).join('\\n'),event_id:String(p.id||headers['x-zernio-event-id']||''),event,platform}}];"
+      }
+    },
+    {
+      "id": "dff94b60-2b66-4fe4-bc8b-366208ebe49f",
+      "name": "Notify Owner — Reply Needed",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "7392605484",
+        "text": "={{ $json.telegram_text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "C5JoAfPySvWPeFQK",
+          "name": "AI Social Engine Telegram"
+        }
+      },
+      "webhookId": "4a9500d3-48b4-4025-a006-b4059fab8f5b"
+    }
+  ],
+  "connections": {
+    "Receive Zernio Social Events": {
+      "main": [
+        [
+          {
+            "node": "Format Human Reply Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Human Reply Alert": {
+      "main": [
+        [
+          {
+            "node": "Notify Owner — Reply Needed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  }
+}
