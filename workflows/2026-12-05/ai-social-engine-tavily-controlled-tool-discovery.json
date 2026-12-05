@@ -1,0 +1,141 @@
+{
+  "name": "AI Social Engine — Tavily Controlled Tool Discovery",
+  "nodes": [
+    {
+      "id": "84d0fadf-66a8-42ba-914d-91f18c5fc9e7",
+      "name": "Run One Controlled Discovery",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        112
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "ab5c90d4-a297-4c91-8975-876e2efc572d",
+      "name": "Build Verified Tool Opportunity Brief",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        224,
+        112
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "Run exactly ONE Tavily search for: official documentation and official product website for a noteworthy AI developer tool released or materially updated recently. Prefer primary sources. Return a compact JSON object with: search_query, candidates (maximum 3; each with product_name, official_url, official_docs_url, what_it_does, intended_user, evidence_snippet, source_urls, claims_to_verify, verification_status), and search_notes. Only include a candidate if Tavily returned a credible official source. Do not invent URLs, capabilities, pricing, release dates, or user experiences. If results are weak, return candidates as an empty array. This is research only: no finished social post, no personal endorsement, no database write, no Telegram message, and no publishing.",
+        "options": {
+          "systemMessage": "You are a conservative research assistant for a senior software/AI engineer's professional social presence. Use Tavily once only; do not search repeatedly, broaden the query, or crawl multiple sites. Treat search snippets as leads, not proof. Prefer the vendor's own website and official documentation. Do not claim the owner has used or tested a product. Keep results concise and source-linked. No articles or finished posts. Return valid JSON only.",
+          "maxIterations": 1,
+          "returnIntermediateSteps": false,
+          "forceToolCallOnFirstIteration": true
+        },
+        "parameters": {
+          "text": "Make exactly ONE Tavily search tool call with query: \"official AI developer tool release notes documentation 2026\" and arguments max_results=3, search_depth=\"basic\", topic=\"general\". Do not call Tavily again. Prefer an official vendor domain and official documentation. Return compact JSON only: {\"search_query\":\"...\",\"candidates\":[{\"product_name\":\"...\",\"official_url\":\"...\",\"official_docs_url\":\"...\",\"what_it_does\":\"...\",\"intended_user\":\"...\",\"evidence_snippet\":\"...\",\"source_urls\":[\"...\"],\"claims_to_verify\":[\"...\"],\"verification_status\":\"official_source_lead_not_fully_verified\"}],\"search_notes\":\"...\"}. Maximum 2 candidates. Include only candidates for which Tavily actually returned a credible official vendor source. Never invent URLs, capabilities, pricing, release dates, or user experiences. If evidence is weak, return an empty candidates array. This is research only: no finished social post, no personal endorsement, no database write, no Telegram message, and no publishing."
+        }
+      }
+    },
+    {
+      "id": "1162626c-ada1-4a33-a2b1-ff352686f8a2",
+      "name": "NVIDIA Nemotron",
+      "type": "@n8n/n8n-nodes-langchain.lmChatNvidia",
+      "typeVersion": 1,
+      "position": [
+        240,
+        336
+      ],
+      "parameters": {
+        "model": "={{ 'nvidia/nemotron-3.5-super-vl-120b-a12b' }}",
+        "options": {
+          "temperature": 0.2,
+          "maxTokens": 1800,
+          "timeout": 120000,
+          "maxRetries": 1
+        }
+      },
+      "credentials": {
+        "nvidiaApi": {
+          "id": "YX5QWgZzVmrNJnwP",
+          "name": "NVIDIA Nemotron account"
+        }
+      }
+    },
+    {
+      "id": "22319082-7911-449f-b04e-a0afe4628327",
+      "name": "Tavily — Single Search",
+      "type": "@n8n/mcp-registry.tavily",
+      "typeVersion": 1.1,
+      "position": [
+        368,
+        336
+      ],
+      "parameters": {
+        "include": "all",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "credentials": {
+        "tavilyMcpOAuth2Api": {
+          "id": "5DhcuWRc8MK2gUEN",
+          "name": "Tavily account"
+        }
+      }
+    },
+    {
+      "id": "3fcecb0d-e250-49a0-903c-37ab0b430497",
+      "name": "Sticky Note 02526043",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        16
+      ],
+      "parameters": {
+        "content": "## Controlled research lane\n- Manual trigger only\n- One Tavily query per run\n- Maximum 3 candidates\n- Official sources required\n- No persistence, Telegram, or publishing\n- Do not rerun for routine checks",
+        "color": 5,
+        "width": 512,
+        "height": 224
+      }
+    }
+  ],
+  "connections": {
+    "Run One Controlled Discovery": {
+      "main": [
+        [
+          {
+            "node": "Build Verified Tool Opportunity Brief",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "NVIDIA Nemotron": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Build Verified Tool Opportunity Brief",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tavily — Single Search": {
+      "ai_tool": [
+        [
+          {
+            "node": "Build Verified Tool Opportunity Brief",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  }
+}
