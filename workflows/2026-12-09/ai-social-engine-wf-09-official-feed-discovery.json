@@ -1,0 +1,967 @@
+{
+  "name": "AI Social Engine — WF-09 Official Feed Discovery",
+  "nodes": [
+    {
+      "id": "73f4e374-e77d-4c0e-b4f8-73ede4a44f54",
+      "name": "Run Official Feed Discovery",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        336
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "3a52c92f-a7e5-4d33-be5d-8c2bd02584e5",
+      "name": "Begin Feed Collection",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        224,
+        432
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "run-started-at",
+              "name": "run_started_at",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false
+      }
+    },
+    {
+      "id": "7ea74b5f-60a3-426e-b0f5-2478c4b921e8",
+      "name": "Daily Official Feed Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        528
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 8,
+              "triggerAtMinute": 40
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "2e7a9d25-08c2-4577-a714-8ffd76fc7459",
+      "name": "Read NVIDIA Developer Feed",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "url": "https://developer.nvidia.com/blog/feed/"
+      }
+    },
+    {
+      "id": "9734910a-2d06-4f67-be53-cb608985115a",
+      "name": "Read Hugging Face Feed",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        192
+      ],
+      "parameters": {
+        "url": "https://huggingface.co/blog/feed.xml"
+      }
+    },
+    {
+      "id": "25803756-da47-4a82-a5c3-3c6574b35baa",
+      "name": "Read GitHub Blog Feed",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        384
+      ],
+      "parameters": {
+        "url": "https://github.blog/feed/"
+      }
+    },
+    {
+      "id": "2583bebf-d97e-4bfc-919f-494eb60153ec",
+      "name": "Read Cloudflare Engineering Feed",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        576
+      ],
+      "parameters": {
+        "url": "https://blog.cloudflare.com/rss/"
+      }
+    },
+    {
+      "id": "836b02cb-9a0c-4cc6-b9fa-6bba99ae1e16",
+      "name": "Read Google Developers Feed",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        768
+      ],
+      "parameters": {
+        "url": "https://developers.googleblog.com/feed/"
+      }
+    },
+    {
+      "id": "63db5f62-faa2-474b-adc4-2a3139ef9cb8",
+      "name": "Combine Feed Items and Ledger",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        896,
+        656
+      ],
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 2
+      }
+    },
+    {
+      "id": "ecacf646-0d38-4968-9f46-05067b4eea97",
+      "name": "Read Recent Official Feed Events",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        672,
+        912
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "getAll",
+        "tableId": "system_events",
+        "returnAll": false,
+        "limit": 100,
+        "orderBy": "created_at.desc",
+        "filterType": "none"
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "b9fa4e6f-fa7f-4407-9bc8-ea221ee1a7a6",
+      "name": "Normalize and Deduplicate Official Updates",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        656
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const rows = $input.all().map(x => x.json);\nconst history = rows.filter(x => x.event_type === 'official_feed_discovery_completed');\nconst known = new Set(history.flatMap(e => Array.isArray(e.details?.items) ? e.details.items.map(i => String(i.url || '')) : []));\nconst now = Date.now();\nconst cutoff = now - 10 * 24 * 60 * 60 * 1000;\nconst sourceNames = {\n 'developer.nvidia.com':'NVIDIA Developer','huggingface.co':'Hugging Face','github.blog':'GitHub Blog',\n 'blog.cloudflare.com':'Cloudflare','developers.googleblog.com':'Google Developers',\n 'aws.amazon.com':'AWS','vercel.com':'Vercel','supabase.com':'Supabase','blog.sentry.io':'Sentry',\n 'posthog.com':'PostHog','temporal.io':'Temporal','stripe.com':'Stripe',\n 'netflixtechblog.com':'Netflix Tech Blog','stackoverflow.blog':'Stack Overflow Engineering'\n};\nconst rssRows = rows.filter(r => (r.link || r.url) && r.title);\nconst byUrl = new Map();\nlet oldCount=0,invalidCount=0,knownCount=0;\nfor(const row of rssRows){\n const url=String(row.link||row.url||'').trim(),title=String(row.title||'').trim();\n if(!url||!title||!/^https?:\\/\\//i.test(url)){invalidCount++;continue;}\n const match=url.match(/^https?:\\/\\/([^/]+)/i),domain=match?match[1].replace(/^www\\./,'').toLowerCase():'';\n if(!domain){invalidCount++;continue;}\n const publishedRaw=row.isoDate||row.pubDate||row.published||row.date||null;\n const publishedMs=publishedRaw?Date.parse(publishedRaw):NaN;\n if(Number.isFinite(publishedMs)&&publishedMs<cutoff){oldCount++;continue;}\n if(known.has(url)){knownCount++;continue;}\n if(byUrl.has(url))continue;\n const summary=String(row.contentSnippet||row.description||row.summary||row.content||'').replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').trim().slice(0,1100);\n const ageHours=Number.isFinite(publishedMs)?Math.max(0,(now-publishedMs)/3600000):Infinity;\n const freshness=!Number.isFinite(publishedMs)?35:ageHours<=24?95:ageHours<=72?85:ageHours<=168?72:55;\n byUrl.set(url,{title:title.slice(0,240),url,source:sourceNames[domain]||domain,source_domain:domain,published_at:Number.isFinite(publishedMs)?new Date(publishedMs).toISOString():null,summary,freshness_score:freshness,evidence_type:'official_publisher_feed',verification_status:'primary_source'});\n}\nconst items=[...byUrl.values()].sort((a,b)=>b.freshness_score-a.freshness_score).slice(0,60);\nreturn [{json:{details:{discovered_at:new Date(now).toISOString(),source_count:14,item_count:items.length,items,diagnostics:{input_rows:rows.length,rss_rows:rssRows.length,ledger_rows:rows.length-rssRows.length,known_urls:known.size,already_seen:knownCount,too_old:oldCount,invalid:invalidCount}}}}];"
+      }
+    },
+    {
+      "id": "e6bb2c21-013f-4d1c-8ac7-d8cf46ccd394",
+      "name": "Save Official Feed Discovery Event",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1344,
+        656
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "create",
+        "tableId": "system_events",
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "event_type",
+              "fieldValue": "official_feed_discovery_completed"
+            },
+            {
+              "fieldId": "severity",
+              "fieldValue": "info"
+            },
+            {
+              "fieldId": "entity_type",
+              "fieldValue": "official_feed_discovery"
+            },
+            {
+              "fieldId": "message",
+              "fieldValue": "Official AI and developer publisher updates collected"
+            },
+            {
+              "fieldId": "details",
+              "fieldValue": "={{ $json.details }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "8dc81ac9-b23b-4c21-900b-b72b8ed52042",
+      "name": "Read AWS Developer Feed",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        960
+      ],
+      "parameters": {
+        "url": "https://aws.amazon.com/blogs/aws/feed/"
+      }
+    },
+    {
+      "id": "dd17f1a7-103d-4c9f-b6b4-2506a0143617",
+      "name": "Read Vercel Blog Feed",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        1152
+      ],
+      "parameters": {
+        "url": "https://vercel.com/atom"
+      }
+    },
+    {
+      "id": "f8ec50f3-05bd-4b2f-859b-537698e7ece1",
+      "name": "Read Supabase Blog Feed",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        1344
+      ],
+      "parameters": {
+        "url": "https://supabase.com/rss.xml"
+      }
+    },
+    {
+      "id": "9f64b375-412b-40a8-9dc5-f527d6d3154b",
+      "name": "Read Sentry Engineering Feed",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        1536
+      ],
+      "parameters": {
+        "url": "https://blog.sentry.io/feed.xml"
+      }
+    },
+    {
+      "id": "b8b7cd3f-f91a-4656-952f-89bc65f4f131",
+      "name": "Read PostHog Blog Feed",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        1728
+      ],
+      "parameters": {
+        "url": "https://posthog.com/rss.xml"
+      }
+    },
+    {
+      "id": "0ce90de4-42cf-47a9-9cc5-180a4c0236c9",
+      "name": "Read Temporal Engineering Feed",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        1920
+      ],
+      "parameters": {
+        "url": "https://temporal.io/blog/feed.xml"
+      }
+    },
+    {
+      "id": "ea11f647-15d1-4815-91da-f73a5ee3a5b1",
+      "name": "Read Stripe Engineering Feed",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        2112
+      ],
+      "parameters": {
+        "url": "https://stripe.com/blog/feed.rss"
+      }
+    },
+    {
+      "id": "6cf10496-08f4-499b-a53e-5ef0189b5f1a",
+      "name": "Read Netflix Tech Blog Feed",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        2304
+      ],
+      "parameters": {
+        "url": "https://netflixtechblog.com/feed"
+      }
+    },
+    {
+      "id": "8fc18171-6ed2-432a-86e5-630937b39f76",
+      "name": "Read Stack Overflow Engineering Feed",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        2496
+      ],
+      "parameters": {
+        "url": "https://stackoverflow.blog/feed/"
+      }
+    },
+    {
+      "id": "5d291191-d648-43dc-a003-fe0207ffad6f",
+      "name": "Combine Official Feed Items",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        672,
+        336
+      ],
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 2
+      }
+    },
+    {
+      "id": "3b07030a-3747-4b30-a3df-e019504c68d3",
+      "name": "Merge Official Feed Pair 2",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        672,
+        960
+      ],
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 2
+      }
+    },
+    {
+      "id": "eb801ca9-c715-45e2-9c5f-ffdc24f2118c",
+      "name": "Merge Official Feed Pair 3",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        672,
+        1152
+      ],
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 2
+      }
+    },
+    {
+      "id": "61473810-7794-40b6-904e-9398177185a8",
+      "name": "Merge Official Feed Pair 4",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        672,
+        1344
+      ],
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 2
+      }
+    },
+    {
+      "id": "9220d78a-585a-41b5-9369-63140fc5e8e8",
+      "name": "Merge Official Feed Pair 5",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        672,
+        1536
+      ],
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 2
+      }
+    },
+    {
+      "id": "12498dbf-4fed-4956-8292-6669c1e88262",
+      "name": "Merge Official Feed Pair 6",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        672,
+        1728
+      ],
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 2
+      }
+    },
+    {
+      "id": "ec63ba13-c1e7-45f9-bc7c-73295b5719fe",
+      "name": "Merge Official Feed Pair 7",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        672,
+        1920
+      ],
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 2
+      }
+    },
+    {
+      "id": "a748576f-d94b-4111-b6d6-1589ba76031d",
+      "name": "Merge Official Feed Group A",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        896,
+        0
+      ],
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 2
+      }
+    },
+    {
+      "id": "f4352670-e9b6-4dbd-bfba-a56e8b0243f5",
+      "name": "Merge Official Feed Group B",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        896,
+        192
+      ],
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 2
+      }
+    },
+    {
+      "id": "155c6ec2-06cb-443a-a5a5-6f6cc5efbd9f",
+      "name": "Merge Official Feed Group C",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        896,
+        384
+      ],
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 2
+      }
+    },
+    {
+      "id": "7d034304-6660-46c6-8e67-fb9314d72eff",
+      "name": "Merge Official Feed Group E",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1120,
+        96
+      ],
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 2
+      }
+    },
+    {
+      "id": "8df39b77-fd2a-44b4-928a-53b1f56220f7",
+      "name": "Merge Official Feed Group F",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1120,
+        480
+      ],
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 2
+      }
+    },
+    {
+      "id": "86417a9d-66a9-4d3a-bad7-a680b47197f5",
+      "name": "Merge All Official Feed Groups",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1344,
+        288
+      ],
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 2
+      }
+    }
+  ],
+  "connections": {
+    "Run Official Feed Discovery": {
+      "main": [
+        [
+          {
+            "node": "Begin Feed Collection",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Begin Feed Collection": {
+      "main": [
+        [
+          {
+            "node": "Read NVIDIA Developer Feed",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read Recent Official Feed Events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily Official Feed Schedule": {
+      "main": [
+        [
+          {
+            "node": "Begin Feed Collection",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combine Feed Items and Ledger": {
+      "main": [
+        [
+          {
+            "node": "Normalize and Deduplicate Official Updates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Recent Official Feed Events": {
+      "main": [
+        [
+          {
+            "node": "Combine Feed Items and Ledger",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Normalize and Deduplicate Official Updates": {
+      "main": [
+        [
+          {
+            "node": "Save Official Feed Discovery Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read NVIDIA Developer Feed": {
+      "main": [
+        [
+          {
+            "node": "Combine Official Feed Items",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read Hugging Face Feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Hugging Face Feed": {
+      "main": [
+        [
+          {
+            "node": "Combine Official Feed Items",
+            "type": "main",
+            "index": 1
+          },
+          {
+            "node": "Read GitHub Blog Feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read GitHub Blog Feed": {
+      "main": [
+        [
+          {
+            "node": "Merge Official Feed Pair 2",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read Cloudflare Engineering Feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Google Developers Feed": {
+      "main": [
+        [
+          {
+            "node": "Merge Official Feed Pair 3",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read AWS Developer Feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Vercel Blog Feed": {
+      "main": [
+        [
+          {
+            "node": "Merge Official Feed Pair 4",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read Supabase Blog Feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Sentry Engineering Feed": {
+      "main": [
+        [
+          {
+            "node": "Merge Official Feed Pair 5",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read PostHog Blog Feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Temporal Engineering Feed": {
+      "main": [
+        [
+          {
+            "node": "Merge Official Feed Pair 6",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read Stripe Engineering Feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Netflix Tech Blog Feed": {
+      "main": [
+        [
+          {
+            "node": "Merge Official Feed Pair 7",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read Stack Overflow Engineering Feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Cloudflare Engineering Feed": {
+      "main": [
+        [
+          {
+            "node": "Merge Official Feed Pair 2",
+            "type": "main",
+            "index": 1
+          },
+          {
+            "node": "Read Google Developers Feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read AWS Developer Feed": {
+      "main": [
+        [
+          {
+            "node": "Merge Official Feed Pair 3",
+            "type": "main",
+            "index": 1
+          },
+          {
+            "node": "Read Vercel Blog Feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Supabase Blog Feed": {
+      "main": [
+        [
+          {
+            "node": "Merge Official Feed Pair 4",
+            "type": "main",
+            "index": 1
+          },
+          {
+            "node": "Read Sentry Engineering Feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read PostHog Blog Feed": {
+      "main": [
+        [
+          {
+            "node": "Merge Official Feed Pair 5",
+            "type": "main",
+            "index": 1
+          },
+          {
+            "node": "Read Temporal Engineering Feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Stripe Engineering Feed": {
+      "main": [
+        [
+          {
+            "node": "Merge Official Feed Pair 6",
+            "type": "main",
+            "index": 1
+          },
+          {
+            "node": "Read Netflix Tech Blog Feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Stack Overflow Engineering Feed": {
+      "main": [
+        [
+          {
+            "node": "Merge Official Feed Pair 7",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Combine Official Feed Items": {
+      "main": [
+        [
+          {
+            "node": "Merge Official Feed Group A",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Official Feed Pair 2": {
+      "main": [
+        [
+          {
+            "node": "Merge Official Feed Group A",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Official Feed Pair 3": {
+      "main": [
+        [
+          {
+            "node": "Merge Official Feed Group B",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Official Feed Pair 4": {
+      "main": [
+        [
+          {
+            "node": "Merge Official Feed Group B",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Official Feed Pair 5": {
+      "main": [
+        [
+          {
+            "node": "Merge Official Feed Group C",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Official Feed Pair 6": {
+      "main": [
+        [
+          {
+            "node": "Merge Official Feed Group C",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Official Feed Group A": {
+      "main": [
+        [
+          {
+            "node": "Merge Official Feed Group E",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Official Feed Group B": {
+      "main": [
+        [
+          {
+            "node": "Merge Official Feed Group E",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Official Feed Group C": {
+      "main": [
+        [
+          {
+            "node": "Merge Official Feed Group F",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Official Feed Pair 7": {
+      "main": [
+        [
+          {
+            "node": "Merge Official Feed Group F",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Official Feed Group E": {
+      "main": [
+        [
+          {
+            "node": "Merge All Official Feed Groups",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Official Feed Group F": {
+      "main": [
+        [
+          {
+            "node": "Merge All Official Feed Groups",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge All Official Feed Groups": {
+      "main": [
+        [
+          {
+            "node": "Combine Feed Items and Ledger",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "timezone": "Africa/Lagos"
+  }
+}
