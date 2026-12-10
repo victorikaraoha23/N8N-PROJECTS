@@ -1,0 +1,87 @@
+{
+  "name": "AI Social Engine — NVIDIA API Test",
+  "nodes": [
+    {
+      "id": "11423c0a-a589-4539-8adb-e2a4be23b0f9",
+      "name": "Manual Test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        112
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "e0050d2a-65b5-43d4-bb56-e7d506510bfe",
+      "name": "NVIDIA API Smoke Test",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        224,
+        112
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "Reply with exactly this JSON object and no markdown: {\"provider\":\"NVIDIA\",\"status\":\"connected\",\"test\":\"social-engine\"}",
+        "options": {
+          "systemMessage": "You are performing a minimal API connectivity test. Follow the user message exactly.",
+          "maxIterations": 1
+        }
+      }
+    },
+    {
+      "id": "4553f114-2997-43f4-b032-1d1e8acd846a",
+      "name": "NVIDIA Nemotron",
+      "type": "@n8n/n8n-nodes-langchain.lmChatNvidia",
+      "typeVersion": 1,
+      "position": [
+        304,
+        336
+      ],
+      "parameters": {
+        "model": "={{ 'nvidia/nemotron-3.5-super-vl-120b-a12b' }}",
+        "options": {
+          "temperature": 0.2,
+          "maxTokens": 120,
+          "timeout": 120000,
+          "maxRetries": 1
+        }
+      },
+      "credentials": {
+        "nvidiaApi": {
+          "id": "YX5QWgZzVmrNJnwP",
+          "name": "NVIDIA Nemotron account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Manual Test": {
+      "main": [
+        [
+          {
+            "node": "NVIDIA API Smoke Test",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "NVIDIA Nemotron": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "NVIDIA API Smoke Test",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  }
+}
