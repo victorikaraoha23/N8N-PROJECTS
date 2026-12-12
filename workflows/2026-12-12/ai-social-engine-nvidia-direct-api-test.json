@@ -1,0 +1,87 @@
+{
+  "name": "AI Social Engine — NVIDIA Direct API Test",
+  "nodes": [
+    {
+      "id": "1bf7e3c1-c7f9-4966-9268-122a93ab065d",
+      "name": "Manual NVIDIA Direct API Test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "17579558-eccf-4e7d-a45a-9a9763d3bbaa",
+      "name": "Call NVIDIA Chat Completions with Thinking Disabled",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://integrate.api.nvidia.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "nvidiaApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": {
+          "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+          "messages": [
+            {
+              "role": "system",
+              "content": "Return one compact JSON object only."
+            },
+            {
+              "role": "user",
+              "content": "Return exactly {\"ok\":true,\"message\":\"NVIDIA direct API works\"}"
+            }
+          ],
+          "max_tokens": 512,
+          "temperature": 0,
+          "chat_template_kwargs": {
+            "enable_thinking": false
+          },
+          "response_format": {
+            "type": "json_object"
+          }
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "credentials": {
+        "nvidiaApi": {
+          "id": "YX5QWgZzVmrNJnwP",
+          "name": "NVIDIA Nemotron account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Manual NVIDIA Direct API Test": {
+      "main": [
+        [
+          {
+            "node": "Call NVIDIA Chat Completions with Thinking Disabled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  }
+}
