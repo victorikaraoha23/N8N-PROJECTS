@@ -1,0 +1,1007 @@
+{
+  "name": "AI Social Engine — WF-05 Editorial Selection and Drafting",
+  "nodes": [
+    {
+      "id": "ecd63cac-db21-4dc4-9faa-78c7f0aa7f6d",
+      "name": "Manual Editorial Run",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        16
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "7c455566-2eab-41aa-bd0d-737086b155a2",
+      "name": "Read Discovery and Editorial Events",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        224,
+        112
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "getAll",
+        "tableId": "system_events",
+        "returnAll": false,
+        "limit": 100,
+        "orderBy": "created_at.desc",
+        "filterType": "none"
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "9e654694-71e2-4d64-937e-8708e6e68824",
+      "name": "Select Unprocessed Evidence",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        112
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const rows=$input.all().map(x=>x.json);\nconst processed=new Set(rows.filter(e=>['editorial_batch_processed','editorial_no_post_decision'].includes(e.event_type)).flatMap(e=>Array.isArray(e.details?.source_keys)?e.details.source_keys.map(String):[]));\nconst lastDecision=rows.find(e=>['editorial_batch_processed','editorial_no_post_decision'].includes(e.event_type));\nconst lastKey=Array.isArray(lastDecision?.details?.source_keys)?String(lastDecision.details.source_keys[0]||''):'';\nconst lastCategory=lastKey.split(':')[0]||'';\nconst candidates=[];\nfor(const e of rows.filter(x=>x.event_type==='reddit_analysis_completed'))for(let i=0;i<(e.details?.briefs||[]).length;i++){\n const b=e.details.briefs[i],key='reddit:'+e.id+':'+i;\n if(processed.has(key))continue;\n candidates.push({source_key:key,source_event_id:String(e.id),source_type:'reddit_signal',title:b.topic,summary:b.discussion_signal,angle:b.proposed_viewpoint,audience_value:b.audience_value,caveat:b.counterpoint_or_caveat,confidence:b.confidence,scores:{relevance:b.relevance_score,freshness:b.freshness_score,originality:b.originality_score},value_type:b.value_type,source_refs:b.source_refs||[],verification_needed:b.verification_needed||[]});\n}\nfor(const e of rows.filter(x=>x.event_type==='github_verification_completed'))for(const r of e.details?.results||[]){\n const key='github:'+e.id+':'+String(r.repository||'');\n if(r.verified===true&&r.recommendable===true&&r.verification_status!=='retry_required'&&!processed.has(key))\n candidates.push({source_key:key,source_event_id:String(e.id),source_type:'verified_github_repository',title:r.title,summary:r.summary,angle:r.angle,audience_value:r.audience_value,caveat:r.limitations,confidence:r.confidence,scores:{relevance:r.relevance_score,freshness:r.freshness_score,originality:r.originality_score},repository:r.repository,url:r.url,readme_url:r.readme_url,license:r.license,stars:r.stars,pushed_at:r.pushed_at,image_url:r.image_url||null,image_source:r.image_source||null,image_candidates:Array.isArray(r.image_candidates)?r.image_candidates:[]});\n}\nfor(const e of rows.filter(x=>x.event_type==='official_feed_discovery_completed'))for(const item of e.details?.items||[]){\n const url=String(item.url||'').trim(),key='official_feed:'+url;\n if(!url||!/^https?:\\/\\//i.test(url)||processed.has(key))continue;\n const publishedMs=item.published_at?Date.parse(item.published_at):NaN;\n const ageHours=Number.isFinite(publishedMs)?Math.max(0,(Date.now()-publishedMs)/3600000):Infinity;\n const freshness=Number(item.freshness_score)||(ageHours<=24?95:ageHours<=72?85:ageHours<=168?72:55);\n candidates.push({source_key:key,source_event_id:String(e.id),source_type:'official_tech_update',title:item.title,summary:item.summary||'Official publisher update. Open the primary source before making detailed claims.',angle:'Identify one practical engineering implication, method, trade-off or useful tool for a real team scenario.',audience_value:'A concise, useful engineering perspective grounded in a primary source.',caveat:'Official publisher claims should be attributed or treated as vendor-reported unless independently supported.',confidence:'medium',scores:{relevance:75,freshness,originality:60},url,source:item.source,source_domain:item.source_domain,published_at:item.published_at,verification_status:'primary_source',source_refs:[{title:item.title,url,source:item.source}],verification_needed:['Confirm the exact details in the linked primary source before making specific claims.']});\n}\nif(!candidates.length)return [];\nconst score=c=>{\n const base=(Number(c.scores?.relevance)||0)*.4+(Number(c.scores?.freshness)||0)*.35+(Number(c.scores?.originality)||0)*.25;\n const category=c.source_key.split(':')[0];\n const diversity=lastCategory&&category!==lastCategory?18:0;\n const repoPenalty=category==='github'?12:0;\n return base+diversity-repoPenalty;\n};\ncandidates.sort((a,b)=>score(b)-score(a));\nconst chosen=candidates[0];\nreturn [{json:{source_keys:[chosen.source_key],source_event_ids:[chosen.source_event_id],source_count:1,source:chosen,editorial_run_at:new Date().toISOString(),selection_note:'Balanced for freshness, audience value and source diversity; GitHub is one optional source, not the default.'}}];"
+      }
+    },
+    {
+      "id": "bec2d795-4f29-42a1-85aa-dd7765dfc678",
+      "name": "Parse and Validate Editorial Package",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1024,
+        112
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const raw=String($json.choices?.[0]?.message?.content||'').trim();\nif(!raw)throw new Error('NVIDIA returned empty editorial content; source remains unprocessed.');\nconst fence=String.fromCharCode(96).repeat(3);\nconst cleaned=raw.replace(fence+'json','').replace(fence,'').trim();\nlet p;try{p=JSON.parse(cleaned)}catch(e){throw new Error('Editorial response invalid JSON; source remains eligible for retry.')}\nif(p.decision==='post')p.decision='create';\nconst input=$('Select Unprocessed Evidence').first().json;\nif(!['create','no_post'].includes(p.decision))throw new Error('Decision must be create or no_post.');\nif(p.decision==='create'){\n for(const k of ['title','summary','pillar','angle','central_message','linkedin_post','x_post','scenario_context','practical_takeaway'])if(typeof p[k]!=='string'||!p[k].trim())throw new Error('Missing required field: '+k);\n for(const k of ['linkedin_post','x_post']){\n  p[k]=p[k].replace(/https?:\\/\\/\\S+/gi,'').replace(/www\\.\\S+/gi,'').replace(/\\b(?:repo|repository|source)\\s*:\\s*$/i,'').replace(/[ \\t]{2,}/g,' ').replace(/\\s+([,.!?])/g,'$1').trim();\n  if(/https?:\\/\\//i.test(p[k])||/www\\./i.test(p[k]))throw new Error('URLs are not allowed in social post text.');\n  if(/#\\w/.test(p[k]))throw new Error('Hashtags are not part of this account voice.');\n  if(/(?:supports|includes|offers|features|comes with|lets you)\\b[^.!?]{35,}(?:,\\s*[^.!?]{3,}){2,}/i.test(p[k]))throw new Error('Feature-list writing is not allowed; choose one useful point.');\n }\n if(p.linkedin_post.length>1200)throw new Error('LinkedIn draft exceeds 1200 characters.');\n let sentenceCount=(p.linkedin_post.match(/[.!?](?:\\s|$)/g)||[]).length;\n if(sentenceCount>4){\n  const parts=p.linkedin_post.split(/(?<=[.!?])\\s+/).filter(Boolean);\n  if(parts.length<4)throw new Error('LinkedIn sentence boundaries could not be validated safely.');\n  p.linkedin_post=parts.slice(0,4).join(' ').trim();\n  sentenceCount=(p.linkedin_post.match(/[.!?](?:\\s|$)/g)||[]).length;\n  if(sentenceCount>4)throw new Error('LinkedIn draft could not be reduced to four complete sentences safely.');\n  p.sentence_limit_adjusted=true;\n }\n if(p.x_post.length>280){\n  const sentences=p.x_post.split(/(?<=[.!?])\\s+/);let compact='';\n  for(const sentence of sentences){const next=(compact?compact+' ':'')+sentence;if(next.length<=279)compact=next;else break;}\n  if(!compact)compact=p.x_post.slice(0,278).replace(/\\s+\\S*$/,'')+'…';\n  p.x_post=compact;\n  if(p.x_post.length>280)throw new Error('X draft cannot be shortened safely below 280 characters.');\n }\n const q=p.quality_checks||{};\n for(const k of ['factuality','source_support','authenticity','distinct_platform_versions','concise_social_format','scenario_grounded'])if(q[k]!==true)throw new Error('Editorial quality gate failed: '+k);\n p.image_recommended=p.image_recommended===true;\n p.visual_brief=p.visual_brief&&typeof p.visual_brief==='object'?p.visual_brief:null;\n if(p.image_recommended){\n  const v=p.visual_brief;\n  const strings=['scene','viewer_takeaway','setting','characters','action','cause_effect','composition','camera','focal_point','art_direction','palette','lighting'];\n  const valid=!!v&&strings.every(k=>typeof v[k]==='string'&&v[k].trim().length>=8)&&Array.isArray(v.supporting_details)&&v.supporting_details.length>=3&&Array.isArray(v.avoid)&&v.avoid.length>=4;\n  if(!valid){\n   p.image_recommended=false;p.visual_brief=null;p.image_prompt='';\n   p.image_skip_reason='Visual teaching brief was incomplete; skipped image rather than generate generic or unreliable artwork.';\n  }else{\n   v.supporting_details=v.supporting_details.slice(0,6).map(x=>String(x).slice(0,180));\n   v.avoid=v.avoid.slice(0,8).map(x=>String(x).slice(0,140));\n   const cleanScene=String(v.scene).replace(/\\blabeled\\b/gi,'unmarked').replace(/showing a different React Native screen/gi,'displaying abstract, text-free app layouts');\n   const cleanSupporting=v.supporting_details.slice(0,6).map(x=>String(x).replace(/labels?|words?|text/gi,'abstract visual details').slice(0,140));\n   const parts=[\n    'Premium animated editorial film still. One coherent, story-led scene; polished sophisticated 3D animation aesthetic, professional not childish.',\n    'SCENE: '+cleanScene,\n    'MESSAGE: '+v.viewer_takeaway,\n    'SETTING: '+v.setting,\n    'CHARACTERS: '+v.characters,\n    'ACTION AND CONSEQUENCE: '+v.action+' '+v.cause_effect,\n    'COMPOSITION: '+v.composition,\n    'CAMERA: '+v.camera,\n    'FOCAL POINT: '+v.focal_point,\n    'RELEVANT DETAILS: '+cleanSupporting.join('; '),\n    'ART: '+v.art_direction+'. Palette: '+v.palette+'. Lighting: '+v.lighting+'.',\n    'Avoid: '+v.avoid.join('; '),\n    'Believable anatomy, scale, perspective, tactile materials, expressive poses, layered depth, clean silhouettes. Every object must explain the idea. No collage or generic tech wallpaper.',\n    'NO TEXT whatsoever: no letters, words, numbers, labels, signage, captions, logos, watermarks, code, UI text or pseudo-writing. No title panel or banner.'\n   ];\n   p.image_prompt=parts.join('\\n').slice(0,1450);\n  }\n }else{p.visual_brief=null;p.image_prompt='';}\n}\nreturn [{json:{...p,source_keys:input.source_keys,source_event_ids:input.source_event_ids,source:input.source,source_refs:Array.isArray(p.source_refs)?p.source_refs:[],image_recommended:p.image_recommended===true,image_prompt:String(p.image_prompt||'')}}];"
+      }
+    },
+    {
+      "id": "829dce54-1406-4624-878c-cc5c3d21c78a",
+      "name": "Publishable Draft Decision?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1248,
+        112
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.decision }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "create"
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "fcdc9061-3126-4645-a702-024bc4bb64b5",
+      "name": "Save Selected Content Idea",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1472,
+        16
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "create",
+        "tableId": "content_ideas",
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "title",
+              "fieldValue": "={{ $json.title }}"
+            },
+            {
+              "fieldId": "summary",
+              "fieldValue": "={{ $json.summary }}"
+            },
+            {
+              "fieldId": "pillar",
+              "fieldValue": "={{ $json.pillar }}"
+            },
+            {
+              "fieldId": "format",
+              "fieldValue": "={{ $json.format || \"short_social_post\" }}"
+            },
+            {
+              "fieldId": "source_type",
+              "fieldValue": "editorial_synthesis"
+            },
+            {
+              "fieldId": "source_refs",
+              "fieldValue": "={{ $json.source_refs }}"
+            },
+            {
+              "fieldId": "angle",
+              "fieldValue": "={{ $json.angle }}"
+            },
+            {
+              "fieldId": "relevance_score",
+              "fieldValue": "={{ $json.relevance_score }}"
+            },
+            {
+              "fieldId": "freshness_score",
+              "fieldValue": "={{ $json.freshness_score }}"
+            },
+            {
+              "fieldId": "originality_score",
+              "fieldValue": "={{ $json.originality_score }}"
+            },
+            {
+              "fieldId": "status",
+              "fieldValue": "selected"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "2422bc11-47c8-49b6-9783-57d9c635489f",
+      "name": "Save Central Post Draft",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1696,
+        16
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "create",
+        "tableId": "content_posts",
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "idea_id",
+              "fieldValue": "={{ $(\"Save Selected Content Idea\").first().json.id }}"
+            },
+            {
+              "fieldId": "central_message",
+              "fieldValue": "={{ $(\"Parse and Validate Editorial Package\").first().json.central_message }}"
+            },
+            {
+              "fieldId": "editorial_notes",
+              "fieldValue": "={{ $(\"Parse and Validate Editorial Package\").first().json.editorial_notes }}"
+            },
+            {
+              "fieldId": "quality_checks",
+              "fieldValue": "={{ $(\"Parse and Validate Editorial Package\").first().json.quality_checks }}"
+            },
+            {
+              "fieldId": "status",
+              "fieldValue": "draft"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "34620a7e-70bb-44bf-956a-e7f8599eb1f2",
+      "name": "Save LinkedIn Draft Variant",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1920,
+        16
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "create",
+        "tableId": "post_variants",
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "post_id",
+              "fieldValue": "={{ $(\"Save Central Post Draft\").first().json.id }}"
+            },
+            {
+              "fieldId": "platform",
+              "fieldValue": "linkedin"
+            },
+            {
+              "fieldId": "body",
+              "fieldValue": "={{ $(\"Parse and Validate Editorial Package\").first().json.linkedin_post }}"
+            },
+            {
+              "fieldId": "media_metadata",
+              "fieldValue": "={{ { image_recommended: $('Parse and Validate Editorial Package').first().json.image_recommended, image_prompt: $('Parse and Validate Editorial Package').first().json.image_prompt, image_title: $('Parse and Validate Editorial Package').first().json.visual_brief?.overlay_title || $('Parse and Validate Editorial Package').first().json.title, visual_brief: $('Parse and Validate Editorial Package').first().json.visual_brief } }}"
+            },
+            {
+              "fieldId": "approval_status",
+              "fieldValue": "pending"
+            },
+            {
+              "fieldId": "media_asset_url",
+              "fieldValue": "={{ $('Generate Optional Image Asset').isExecuted ? $('Generate Optional Image Asset').first().json.image_url : null }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "6571c99e-e69e-4023-9693-8b57e54fdf95",
+      "name": "Save X Draft Variant",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2144,
+        16
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "create",
+        "tableId": "post_variants",
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "post_id",
+              "fieldValue": "={{ $(\"Save Central Post Draft\").first().json.id }}"
+            },
+            {
+              "fieldId": "platform",
+              "fieldValue": "x"
+            },
+            {
+              "fieldId": "body",
+              "fieldValue": "={{ $(\"Parse and Validate Editorial Package\").first().json.x_post }}"
+            },
+            {
+              "fieldId": "media_metadata",
+              "fieldValue": "={{ { image_recommended: $('Parse and Validate Editorial Package').first().json.image_recommended, image_prompt: $('Parse and Validate Editorial Package').first().json.image_prompt, image_title: $('Parse and Validate Editorial Package').first().json.visual_brief?.overlay_title || $('Parse and Validate Editorial Package').first().json.title, visual_brief: $('Parse and Validate Editorial Package').first().json.visual_brief } }}"
+            },
+            {
+              "fieldId": "approval_status",
+              "fieldValue": "pending"
+            },
+            {
+              "fieldId": "media_asset_url",
+              "fieldValue": "={{ $('Generate Optional Image Asset').isExecuted ? $('Generate Optional Image Asset').first().json.image_url : null }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      },
+      "disabled": false
+    },
+    {
+      "id": "5c446739-cf51-46f0-a362-40ee39df802c",
+      "name": "Record Editorial Batch Processed",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2368,
+        16
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "create",
+        "tableId": "system_events",
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "event_type",
+              "fieldValue": "editorial_batch_processed"
+            },
+            {
+              "fieldId": "severity",
+              "fieldValue": "info"
+            },
+            {
+              "fieldId": "entity_type",
+              "fieldValue": "content_post"
+            },
+            {
+              "fieldId": "message",
+              "fieldValue": "Editorial package saved as platform-specific drafts"
+            },
+            {
+              "fieldId": "details",
+              "fieldValue": "={{ { source_keys: $(\"Parse and Validate Editorial Package\").first().json.source_keys, source_event_ids: $(\"Parse and Validate Editorial Package\").first().json.source_event_ids, post_id: $(\"Save Central Post Draft\").first().json.id, idea_id: $(\"Save Selected Content Idea\").first().json.id, variant_ids: [$(\"Save LinkedIn Draft Variant\").first().json.id], image_recommended: $(\"Parse and Validate Editorial Package\").first().json.image_recommended, image_asset_url: $('Generate Optional Image Asset').isExecuted ? $('Generate Optional Image Asset').first().json.image_url : null } }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "7551b1fd-9b86-45e2-8fca-b71774f9e14f",
+      "name": "Record No-Post Editorial Decision",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1472,
+        208
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "create",
+        "tableId": "system_events",
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "event_type",
+              "fieldValue": "editorial_no_post_decision"
+            },
+            {
+              "fieldId": "severity",
+              "fieldValue": "info"
+            },
+            {
+              "fieldId": "entity_type",
+              "fieldValue": "editorial_run"
+            },
+            {
+              "fieldId": "message",
+              "fieldValue": "Editorial engine chose not to create a post"
+            },
+            {
+              "fieldId": "details",
+              "fieldValue": "={{ { source_keys: $json.source_keys, source_event_ids: $json.source_event_ids, reason: $json.no_post_reason || \"No topic met the editorial quality bar.\" } }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "441c333f-4592-4405-9fce-3efaa2c46aff",
+      "name": "Daily Editorial Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        208
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 11,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "b5474af5-0332-41f4-9702-b8aa3cd15e58",
+      "name": "Generate Editorial Package with NVIDIA",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        672,
+        112
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://integrate.api.nvidia.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "nvidiaApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ ({ model: 'nvidia/nemotron-3.5-super-vl-120b-a12b', messages: [ { role: 'system', content: \"You write short, genuinely useful social posts for the owner's personal LinkedIn and X profiles as a senior software/AI engineer. This is a broad engineering value channel, not a GitHub-only or product-only account. Cover software architecture, debugging, reliability, security, performance, APIs, databases, testing, deployment, scaling, AI engineering, agents, RAG, evaluation, inference, context design, observability, automation, practical methods, engineering opinions, and useful SaaS/tools/websites when genuinely valuable.\\n\\nChoose ONE central useful idea. Explain it through a recognisable engineering situation and one practical method, decision or recommendation. scenario_context is illustrative, never a fabricated customer story or the owner's personal experience. practical_takeaway must be actionable. If the source has no useful engineering lesson, choose no_post.\\n\\nVoice: casual, human, friendly, relaxed, confident, technically sharp. 2–4 short sentences. No forced hooks, fake excitement, fake first-person experience, corporate language, generic AI prose, URLs, hashtags, engagement bait, feature lists or filler. No invented capabilities, prices, benchmarks, statistics, customer stories, testing or owner experience. Reddit is a discovery signal, not proof. Vendor claims remain vendor claims. LinkedIn max 1200 chars and four complete sentences; aim 2–3. X max 280 chars and must be a native version, not copy-paste.\\n\\nIMAGE DIRECTION — IMPORTANT:\\nCreate a detailed visual teaching brief, not a generic technology graphic. The image should communicate the actual idea in the post through one specific scene that a viewer can understand before reading any words. Think of a polished frame from a high-end animated educational series or premium animated editorial short: sophisticated 2D/3D animation-inspired illustration, expressive but professional characters when useful, believable environments, clear physical actions, visual cause-and-effect, cinematic composition, depth, intentional lighting, tactile detail and coherent perspective. It must feel alive and story-led, not childish, not a stock vector, not a flat corporate infographic, not random floating squares, cubes, circuit boards, glowing nodes, abstract gradients or decorative tech clutter.\\n\\nTranslate the exact post into a visual scene:\\n- Pick a concrete setting that naturally belongs to the subject (for example, an engineering team workspace, server room, data centre, product environment, workshop, control room, or an imaginative but understandable metaphorical space).\\n- Decide whether people/characters are useful. If included, specify what each is doing, their posture, expression, clothing level, and relationship to the task. Avoid generic robot mascots unless the topic genuinely needs one.\\n- Show one clear action and its consequence. The viewer should understand what is changing, what is causing it, and why it matters.\\n- Include only supporting objects that explain the idea. Every object must have a reason to be in the scene.\\n- Specify foreground, middle ground, background, camera angle, framing, focal point, lighting, materials and depth.\\n- Use a consistent art direction and a restrained but memorable palette.\\n- Avoid visual metaphors that could be misread. Prefer literal, recognisable scenes for technical subjects; use a metaphor only if it makes the idea clearer.\\n- Preserve technical accuracy. Do not invent product interfaces, logos, charts, code, metrics, data, diagrams or product features.\\n\\nTEXT RULE: the generated artwork must contain absolutely no writing of any kind. No words, letters, numbers, labels, captions, signs, logos, watermarks, UI text, code or pseudo-letters. Do not ask the image model to spell anything. The social post supplies the explanation. Do not reserve a title strip or empty banner in the artwork.\\n\\nReturn ONLY valid JSON. Required keys: decision, no_post_reason, title, summary, pillar, angle, scenario_context, practical_takeaway, relevance_score, freshness_score, originality_score, source_refs, central_message, editorial_notes, linkedin_post, x_post, quality_checks (factuality, source_support, authenticity, distinct_platform_versions, concise_social_format, scenario_grounded booleans), image_recommended, visual_brief.\\nvisual_brief must have exact keys and types: scene (string, detailed scene description), viewer_takeaway (string), setting (string), characters (string), action (string), cause_effect (string), composition (string), camera (string), focal_point (string), supporting_details (array of 3–6 strings), art_direction (string), palette (string), lighting (string), avoid (array of 4–8 strings). All other visual_brief fields are strings. Every detail must relate directly to the source and exact post. If an image would be forced or misleading, set image_recommended=false.\" }, { role: 'user', content: \"Turn this evidence into one useful thought for a senior software/AI engineer's professional feed. Give the reader a relatable illustrative scenario, explain the practical approach, and why it helps. Recommend a contextual teaching illustration when it genuinely clarifies the idea. Return ONLY valid JSON with the required keys. Evidence: \" + JSON.stringify($json.source) } ], max_tokens: 2600, temperature: 0.75, chat_template_kwargs: { enable_thinking: false }, response_format: { type: 'json_object' } }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 180000
+        }
+      },
+      "credentials": {
+        "nvidiaApi": {
+          "id": "YX5QWgZzVmrNJnwP",
+          "name": "NVIDIA Nemotron account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "b22a3958-fc9d-496a-9a92-5f3b14fa1223",
+      "name": "Image Recommended?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        672,
+        320
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ ($('Parse and Validate Editorial Package').first().json.image_recommended === true || ($('Parse and Validate Editorial Package').first().json.source?.source_type === 'verified_github_repository' && (!!$('Parse and Validate Editorial Package').first().json.source?.image_url || ($('Parse and Validate Editorial Package').first().json.source?.image_candidates || []).length > 0))) ? 'yes' : 'no' }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "yes"
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "217de9ca-a5bb-44bd-b18c-4fcf5d63d875",
+      "name": "Generate Optional Image Asset",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        896,
+        320
+      ],
+      "parameters": {
+        "mode": "once",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "DO0xZipMlLgmqu7o"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "image_prompt": "={{ $('Parse and Validate Editorial Package').first().json.image_prompt || ($('Parse and Validate Editorial Package').first().json.source?.source_type === 'verified_github_repository' ? 'Use the supplied official image from the verified GitHub repository as-is. Preserve the original project artwork and identity. Do not generate a replacement, add text, alter logos, or invent product features.' : '') }}",
+            "content_idea_id": "={{ $('Save Selected Content Idea').first().json.id }}",
+            "image_url": "={{ $('Parse and Validate Editorial Package').first().json.source?.source_type === 'verified_github_repository' ? ($('Parse and Validate Editorial Package').first().json.source.image_url || $('Parse and Validate Editorial Package').first().json.source.image_candidates?.[0]?.url || '') : '' }}",
+            "image_source": "={{ $('Parse and Validate Editorial Package').first().json.source?.source_type === 'verified_github_repository' ? ($('Parse and Validate Editorial Package').first().json.source.image_source || $('Parse and Validate Editorial Package').first().json.source.image_candidates?.[0]?.source || 'official_repository_visual') : 'contextual_generated_visual' }}",
+            "image_fallback_url": "={{ $('Parse and Validate Editorial Package').first().json.source?.source_type === 'verified_github_repository' ? ($('Parse and Validate Editorial Package').first().json.source.image_candidates?.[1]?.url || '') : '' }}",
+            "image_fallback_source": "={{ $('Parse and Validate Editorial Package').first().json.source?.source_type === 'verified_github_repository' ? ($('Parse and Validate Editorial Package').first().json.source.image_candidates?.[1]?.source || 'official_repository_visual_fallback') : '' }}",
+            "image_title": "={{ $('Parse and Validate Editorial Package').first().json.visual_brief?.overlay_title || $('Parse and Validate Editorial Package').first().json.title }}",
+            "image_category": "={{ $('Parse and Validate Editorial Package').first().json.pillar || 'ENGINEERING NOTE' }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "image_prompt",
+              "displayName": "image_prompt",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "content_idea_id",
+              "displayName": "content_idea_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "image_url",
+              "displayName": "image_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "image_source",
+              "displayName": "image_source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "image_fallback_url",
+              "displayName": "image_fallback_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "image_fallback_source",
+              "displayName": "image_fallback_source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "image_title",
+              "displayName": "image_title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "image_category",
+              "displayName": "image_category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "30208bd5-d435-4e1b-9047-7f42e40029fc",
+      "name": "Set Six-Hour Approval Window",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2592,
+        16
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "tableId": "content_posts",
+        "filterType": "manual",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $('Save Central Post Draft').first().json.id }}"
+            },
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "draft"
+            }
+          ]
+        },
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "status",
+              "fieldValue": "awaiting_approval"
+            },
+            {
+              "fieldId": "approval_requested_at",
+              "fieldValue": "={{ $now.toISO() }}"
+            },
+            {
+              "fieldId": "approval_deadline_at",
+              "fieldValue": "={{ $now.plus({ hours: 6 }).toISO() }}"
+            },
+            {
+              "fieldId": "approval_decision",
+              "fieldValue": "pending"
+            },
+            {
+              "fieldId": "approval_decided_at",
+              "fieldValue": "={{ null }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "ce236d98-4034-4d09-afc7-a949eac945ed",
+      "name": "Send Single Daily Approval Request",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2816,
+        16
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "7392605484",
+        "text": "={{ (() => { const esc = v => String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); const image = $('Generate Optional Image Asset').isExecuted ? String($('Generate Optional Image Asset').first().json.image_url || '') : ''; return '<b>NEW DAILY LINKEDIN POST</b>\\n\\n' + esc($('Parse and Validate Editorial Package').first().json.linkedin_post) + (image.startsWith('https://') ? '\\n\\n<b>VISUAL PREVIEW</b>\\n' + esc(image) : '') + '\\n\\nApprove: /approve\\nReject: /reject\\n\\nYou have 6 hours from this request. If you do nothing, the LinkedIn post will be auto-approved and queued. X is paused: no X versions or backlog will be created until you tell me X is funded and ready.\\n\\nTopic: ' + esc($('Parse and Validate Editorial Package').first().json.title); })() }} ",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "C5JoAfPySvWPeFQK",
+          "name": "AI Social Engine Telegram"
+        }
+      },
+      "webhookId": "b3448785-1439-4b6b-9c1c-5b634de1f93b"
+    },
+    {
+      "id": "944f5589-bdba-4a09-a3ec-ef699eb0d133",
+      "name": "Supersede Previous Pending Variants",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        224,
+        384
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "tableId": "post_variants",
+        "filterType": "manual",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "approval_status",
+              "condition": "eq",
+              "keyValue": "pending"
+            }
+          ]
+        },
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "approval_status",
+              "fieldValue": "expired"
+            },
+            {
+              "fieldId": "rejection_reason",
+              "fieldValue": "Superseded by the next daily editorial cycle"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "6db4b383-541a-4f63-841a-b77ae74e158b",
+      "name": "Supersede Previous Pending Post",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        448,
+        384
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "tableId": "content_posts",
+        "filterType": "manual",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "awaiting_approval"
+            }
+          ]
+        },
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "status",
+              "fieldValue": "expired"
+            },
+            {
+              "fieldId": "approval_decision",
+              "fieldValue": "superseded"
+            },
+            {
+              "fieldId": "approval_decided_at",
+              "fieldValue": "={{ $now.toISO() }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      },
+      "alwaysOutputData": true
+    }
+  ],
+  "connections": {
+    "Read Discovery and Editorial Events": {
+      "main": [
+        [
+          {
+            "node": "Select Unprocessed Evidence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse and Validate Editorial Package": {
+      "main": [
+        [
+          {
+            "node": "Publishable Draft Decision?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Publishable Draft Decision?": {
+      "main": [
+        [
+          {
+            "node": "Save Selected Content Idea",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record No-Post Editorial Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Central Post Draft": {
+      "main": [
+        [
+          {
+            "node": "Save LinkedIn Draft Variant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select Unprocessed Evidence": {
+      "main": [
+        [
+          {
+            "node": "Generate Editorial Package with NVIDIA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Editorial Package with NVIDIA": {
+      "main": [
+        [
+          {
+            "node": "Parse and Validate Editorial Package",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Selected Content Idea": {
+      "main": [
+        [
+          {
+            "node": "Image Recommended?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Image Recommended?": {
+      "main": [
+        [
+          {
+            "node": "Generate Optional Image Asset",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save Central Post Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Optional Image Asset": {
+      "main": [
+        [
+          {
+            "node": "Save Central Post Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Editorial Batch Processed": {
+      "main": [
+        [
+          {
+            "node": "Set Six-Hour Approval Window",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Six-Hour Approval Window": {
+      "main": [
+        [
+          {
+            "node": "Send Single Daily Approval Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Editorial Run": {
+      "main": [
+        [
+          {
+            "node": "Supersede Previous Pending Variants",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily Editorial Schedule": {
+      "main": [
+        [
+          {
+            "node": "Supersede Previous Pending Variants",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supersede Previous Pending Variants": {
+      "main": [
+        [
+          {
+            "node": "Supersede Previous Pending Post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supersede Previous Pending Post": {
+      "main": [
+        [
+          {
+            "node": "Read Discovery and Editorial Events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save LinkedIn Draft Variant": {
+      "main": [
+        [
+          {
+            "node": "Save X Draft Variant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save X Draft Variant": {
+      "main": [
+        [
+          {
+            "node": "Record Editorial Batch Processed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "timezone": "Africa/Lagos",
+    "saveExecutionProgress": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none"
+  }
+}
