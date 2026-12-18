@@ -1,0 +1,72 @@
+{
+  "name": "Prismbyte — Temporary Wait Verification",
+  "nodes": [
+    {
+      "id": "9bda4118-b63f-4992-85ad-33390159ba7e",
+      "name": "Start Wait Verification",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "506a3e0f-8c71-48ec-b743-1166c0deb445",
+      "name": "Wait — 20 Second Specific-Time Test",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "resume": "specificTime",
+        "dateTime": "={{ $now.plus({ seconds: 20 }).toISO() }}"
+      },
+      "webhookId": "5bb9282c-c28a-4d30-9561-678228ccf35a"
+    },
+    {
+      "id": "e42f0542-623e-412e-a69d-e9bfc896edac",
+      "name": "Confirm Wait Resumed",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: { waitResumed: true, resumedAt: new Date().toISOString() } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Start Wait Verification": {
+      "main": [
+        [
+          {
+            "node": "Wait — 20 Second Specific-Time Test",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait — 20 Second Specific-Time Test": {
+      "main": [
+        [
+          {
+            "node": "Confirm Wait Resumed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  }
+}
