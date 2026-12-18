@@ -1,0 +1,154 @@
+{
+  "name": "Prismbyte — IndexNow Live Test",
+  "nodes": [
+    {
+      "id": "e1ac70e9-ef3a-4aaa-9818-01bcfc7e639f",
+      "name": "Start IndexNow Test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "ee47ab7f-661c-48cc-9122-3cb7424d6d84",
+      "name": "Submit Published URL to IndexNow",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.indexnow.org/indexnow",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ {host:$json.host,key:$json.key,keyLocation:$json.keyLocation,urlList:$json.urlList} }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "ef1d3e0c-4bd5-4e60-bef1-24cb714a3d0f",
+      "name": "Verify Public IndexNow Key File",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        460,
+        260
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://prismbyte.site/prismbyte-indexnow-2026-12-16-7f3a9c2e6b4d8a1f.txt",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "db96daf9-5900-4e10-a170-8752b111f266",
+      "name": "Prepare IndexNow Test Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return [{json:{host:'prismbyte.site',key:\"prismbyte-indexnow-2026-12-16-7f3a9c2e6b4d8a1f\",keyLocation:\"https://prismbyte.site/prismbyte-indexnow-2026-12-16-7f3a9c2e6b4d8a1f.txt\",urlList:['https://prismbyte.site/blog/why-browser-automation-selectors-break-after-a-site-update-and-how-to-make-them-more-resilient/']}}];"
+      }
+    },
+    {
+      "id": "6da8a3f5-863d-4077-bce9-15b588a21b7d",
+      "name": "Validate IndexNow Preflight",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        700,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const key=\"prismbyte-indexnow-2026-12-16-7f3a9c2e6b4d8a1f\";\nconst keyUrl=\"https://prismbyte.site/prismbyte-indexnow-2026-12-16-7f3a9c2e6b4d8a1f.txt\";\nconst outer=$('Verify Public IndexNow Key File').first()?.json||{};\nconst response=outer.data&&typeof outer.data==='object'?outer.data:outer;\nconst raw=response.body??response.data??'';\nconst body=typeof raw==='string'?raw.trim():String(raw).trim();\nconst status=Number(response.statusCode??response.status??outer.statusCode??0);\nif(status!==200||body!==key) return [];\nconst payload=$('Prepare IndexNow Test Payload').first()?.json||{};\nif(payload.host!=='prismbyte.site'||payload.key!==key||payload.keyLocation!==keyUrl||!Array.isArray(payload.urlList)||payload.urlList.length!==1||payload.urlList.some(u=>{try{const x=new URL(u);return x.protocol!=='https:'||x.hostname!=='prismbyte.site'}catch{return true}})) return [];\nreturn [{json:payload}];"
+      }
+    }
+  ],
+  "connections": {
+    "Start IndexNow Test": {
+      "main": [
+        [
+          {
+            "node": "Prepare IndexNow Test Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare IndexNow Test Payload": {
+      "main": [
+        [
+          {
+            "node": "Verify Public IndexNow Key File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Public IndexNow Key File": {
+      "main": [
+        [
+          {
+            "node": "Validate IndexNow Preflight",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate IndexNow Preflight": {
+      "main": [
+        [
+          {
+            "node": "Submit Published URL to IndexNow",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  }
+}
