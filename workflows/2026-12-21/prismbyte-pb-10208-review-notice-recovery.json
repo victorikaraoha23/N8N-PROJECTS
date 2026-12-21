@@ -1,0 +1,300 @@
+{
+  "name": "Prismbyte — PB-10208 Review Notice Recovery",
+  "nodes": [
+    {
+      "id": "e40ecad7-1166-4107-8ca0-a4724981470e",
+      "name": "Start PB-10208 Recovery",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "f845346e-187e-4a70-939a-25b8d3baf69f",
+      "name": "Get Review Queue",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "XEF45ga6YPLG0e3q"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "article_id",
+              "condition": "eq",
+              "keyValue": "PB-10208"
+            }
+          ]
+        },
+        "returnAll": false,
+        "limit": 2
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "a8a71b1f-f941-4e5c-8a2a-8134fa12f664",
+      "name": "Get Approval Bundle",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "0WJhazL50pNgE8yd"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "article_id",
+              "condition": "eq",
+              "keyValue": "PB-10208"
+            }
+          ]
+        },
+        "returnAll": false,
+        "limit": 2
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "50f344f6-d39a-4961-92fb-4364d83f9e95",
+      "name": "Validate and Build Notice",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const qs=$('Get Review Queue').all().map(x=>x.json||{}).filter(x=>x.article_id==='PB-10208');const bs=$('Get Approval Bundle').all().map(x=>x.json||{}).filter(x=>x.article_id==='PB-10208');if(qs.length!==1||bs.length!==1)throw new Error('Expected exactly one queue row and one approval bundle.');const r=qs[0],b=bs[0];if(r.qa_status!=='PASS'||r.review_status!=='awaiting_review_notice'||r.publish_status!=='awaiting_review_notice'||b.bundle_status!=='ready'||b.review_status!=='awaiting_review_notice')throw new Error('Article/bundle state is not eligible for recovery.');return [{json:{noticeText:'PRISMBYTE — ENGLISH ARTICLE REVIEW\\n\\nArticle ID: '+r.article_id+'\\nTopic: '+r.topic+'\\nEnglish editorial QA: PASS\\n\\nThis approval covers the English article only. Spanish, Brazilian Portuguese, French, German and Japanese translations are reviewed separately.\\n\\nSend /approve to approve the English article or /reject to reject it. No automatic publication occurs on timeout.'}}];"
+      }
+    },
+    {
+      "id": "36218cde-ff3e-4886-be58-a6e55f0b47bd",
+      "name": "Send Review Notice",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        896,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "7392605484",
+        "text": "={{ $json.noticeText }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "2e09KymQc2OJWULU",
+          "name": "Telegram account"
+        }
+      },
+      "webhookId": "deb21c8c-39e3-4d3a-96b0-00fd665f8f29"
+    },
+    {
+      "id": "fc5dd062-01cf-449f-9db3-7d396c3a26b3",
+      "name": "Confirm Delivery and Start Window",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const x=$input.first().json?.result||{};if(!Number.isInteger(x.message_id)||!Number.isFinite(Number(x.date)))throw new Error('Telegram delivery not confirmed; deadline not started.');const r=$('Get Review Queue').first().json;const ids=JSON.parse(r.telegram_message_ids||'[]');ids.push(x.message_id);const sent=new Date(Number(x.date)*1000);return [{json:{article_id:'PB-10208',review_status:'pending_review',telegram_delivery_status:'delivered',telegram_message_ids:JSON.stringify(ids),review_sent_at:sent.toISOString(),deadline_at:new Date(sent.getTime()+43200000).toISOString(),publish_status:'pending_review'}}];"
+      }
+    },
+    {
+      "id": "d9d1a0e3-6822-4722-9dc0-d02772ab4983",
+      "name": "Persist Review Queue Window",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1344,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "XEF45ga6YPLG0e3q"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "article_id",
+              "condition": "eq",
+              "keyValue": "PB-10208"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "review_status": "={{ $json.review_status }}",
+            "telegram_delivery_status": "={{ $json.telegram_delivery_status }}",
+            "telegram_message_ids": "={{ $json.telegram_message_ids }}",
+            "review_sent_at": "={{ $json.review_sent_at }}",
+            "deadline_at": "={{ $json.deadline_at }}",
+            "publish_status": "={{ $json.publish_status }}"
+          }
+        }
+      }
+    },
+    {
+      "id": "4b64b9e5-1933-4a13-9ea2-03bf2e6a53f9",
+      "name": "Persist Bundle Review Window",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1568,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "0WJhazL50pNgE8yd"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "article_id",
+              "condition": "eq",
+              "keyValue": "PB-10208"
+            },
+            {
+              "keyName": "review_status",
+              "condition": "eq",
+              "keyValue": "awaiting_review_notice"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "review_status": "={{ $(\"Confirm Delivery and Start Window\").first().json.review_status }}",
+            "review_sent_at": "={{ $(\"Confirm Delivery and Start Window\").first().json.review_sent_at }}",
+            "deadline_at": "={{ $(\"Confirm Delivery and Start Window\").first().json.deadline_at }}"
+          }
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Start PB-10208 Recovery": {
+      "main": [
+        [
+          {
+            "node": "Get Review Queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Review Queue": {
+      "main": [
+        [
+          {
+            "node": "Get Approval Bundle",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Approval Bundle": {
+      "main": [
+        [
+          {
+            "node": "Validate and Build Notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate and Build Notice": {
+      "main": [
+        [
+          {
+            "node": "Send Review Notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Review Notice": {
+      "main": [
+        [
+          {
+            "node": "Confirm Delivery and Start Window",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirm Delivery and Start Window": {
+      "main": [
+        [
+          {
+            "node": "Persist Review Queue Window",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Persist Review Queue Window": {
+      "main": [
+        [
+          {
+            "node": "Persist Bundle Review Window",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  }
+}
