@@ -1,0 +1,390 @@
+{
+  "name": "AI Social Engine — WF-03 Reddit Signal Analysis & Ledger",
+  "nodes": [
+    {
+      "id": "8ae28f6b-5af2-4f47-9426-ee566e2bd012",
+      "name": "Manual Sample Analysis",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        112
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "de3672af-fb64-43ec-aa56-794b2b2da550",
+      "name": "Prepare Compact Reddit Signals",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        112
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const posts = $input.all().map(x => x.json).filter(p => p && p.title && p.url);\nconst compact = posts.map(p => ({\n  title: String(p.title).slice(0, 180),\n  url: p.url,\n  subreddit: p.community_name || '',\n  posted_at: p.date_posted || '',\n  upvotes: Number(p.num_upvotes || 0),\n  comments_count: Number(p.num_comments || 0),\n  description: String(p.description_markdown || p.description || '').slice(0, 650),\n  comments: (Array.isArray(p.comments) ? p.comments : []).filter(c => c && typeof c.comment === 'string' && c.comment.trim()).slice(0, 3).map(c => String(c.comment).slice(0, 220))\n}));\nconst snapshotId = $('Keep Ready Reddit Snapshot').first().json.snapshot_id;\nreturn [{ json: { source: 'Bright Data Reddit Posts', snapshot_id: snapshotId, sample_size: compact.length, posts: compact } }];"
+      }
+    },
+    {
+      "id": "f61f9ad7-9068-427e-9648-ba18486ab3cf",
+      "name": "Create Engineering Opportunity Briefs",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        672,
+        112
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ 'Analyse this Reddit sample for up to 3 useful professional social-post opportunities for a senior software/AI engineer. Reddit is ONLY a discovery source. Never classify a Reddit-mentioned product or repository as a verified recommendation or GitHub discovery. Use value_type only from: engineering_opinion, technical_observation, SaaS_building_insight, unverified_tool_lead. A tool/repository mentioned in a post or comment must be an unverified_tool_lead until a separate official-source verification step confirms the real official website/repository, capabilities, license (for repos), and current status. Return only valid JSON: {\"briefs\":[{\"topic\":\"short topic label\",\"value_type\":\"engineering_opinion|technical_observation|SaaS_building_insight|unverified_tool_lead\",\"discussion_signal\":\"what the discussion actually says\",\"audience_value\":\"specific value for software engineers, AI builders or SaaS founders\",\"proposed_viewpoint\":\"possible defensible angle for owner to consider; proposal only, not the owner’s belief\",\"why_this_angle_is_useful\":\"why the audience may care\",\"counterpoint_or_caveat\":\"important limitation or alternative view\",\"verification_needed\":[\"facts/tools/repos requiring independent verification\"],\"source_refs\":[{\"title\":\"exact Reddit title\",\"url\":\"exact Reddit URL\",\"subreddit\":\"...\",\"signal\":\"brief evidence from supplied record\"}],\"relevance_score\":0,\"freshness_score\":0,\"originality_score\":0,\"confidence\":\"low|medium|high\"}]}. Scores 0-100. Return at most 3. Treat engagement as weak signal. Never invent repo names, links, capabilities, pricing, personal use, testing, beliefs, metrics or claims. Reject self-promotion as a recommendation; it may be noted as an unverified lead with caveat. No finished posts. Return {\"briefs\":[]} if nothing qualifies. Sample: ' + JSON.stringify($json) }}",
+        "options": {
+          "systemMessage": "You are a discovery analyst supporting a senior software/AI engineer's professional LinkedIn and X presence. This account shares concise engineering opinions, technical observations and useful verified AI/software recommendations. It does not publish articles, newsletters, essays or generic tutorials. Analyse only supplied Reddit records. Reddit is a signal source, never proof. Strict classification: engineering_opinion, technical_observation, SaaS_building_insight, or unverified_tool_lead. You MUST NOT use GitHub_repository_discovery or imply a product/repository has been verified based only on Reddit. Any named tool/repo from a Reddit comment remains an unverified lead until a later official-source verification step. Explicitly flag self-promotion and do not recommend it as independent validation. Propose a possible viewpoint but do not attribute beliefs, experience, testing or first-person claims to the owner. Never fabricate source URLs, products, repositories, capabilities, benchmarks, prices or statistics. Prefer concrete audience value and defensible engineering reasoning. Return concise structured JSON only; no finished posts.",
+          "maxIterations": 1,
+          "returnIntermediateSteps": false
+        }
+      }
+    },
+    {
+      "id": "0d0846dd-d219-4d12-881b-27cd727ff9d2",
+      "name": "NVIDIA Nemotron",
+      "type": "@n8n/n8n-nodes-langchain.lmChatNvidia",
+      "typeVersion": 1,
+      "position": [
+        752,
+        336
+      ],
+      "parameters": {
+        "model": "={{ 'nvidia/nemotron-3.5-super-vl-120b-a12b' }}",
+        "options": {
+          "temperature": 0.25,
+          "maxTokens": 6000,
+          "timeout": 180000,
+          "maxRetries": 1,
+          "responseFormat": "json_object"
+        }
+      },
+      "credentials": {
+        "nvidiaApi": {
+          "id": "YX5QWgZzVmrNJnwP",
+          "name": "NVIDIA Nemotron account"
+        }
+      }
+    },
+    {
+      "id": "4130f58a-a223-4584-8d9f-c1877ab2fcb2",
+      "name": "Read Recent Snapshot Events",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        224,
+        112
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "getAll",
+        "tableId": "system_events",
+        "returnAll": false,
+        "limit": 100,
+        "orderBy": "created_at.desc",
+        "filterType": "none"
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "642bc5ff-6bef-40cf-b015-728f05e3c095",
+      "name": "Select Pending Reddit Snapshot",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        112
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const rows = $input.all().map(x => x.json);\nconst processed = new Set(rows.filter(e => e.event_type === 'reddit_analysis_completed').map(e => e.details?.snapshot_id).filter(Boolean));\nconst pending = rows.filter(e => e.event_type === 'reddit_snapshot_started' && e.details?.snapshot_id && !processed.has(e.details.snapshot_id)).sort((a,b) => new Date(a.created_at) - new Date(b.created_at));\nreturn pending.slice(0, 1).map(e => ({ json: { snapshot_id: e.details.snapshot_id, dataset_id: e.details.dataset_id } }));"
+      }
+    },
+    {
+      "id": "880f518a-d461-4fdb-bed0-abe90f8aefeb",
+      "name": "Check Reddit Snapshot Progress",
+      "type": "@brightdata/n8n-nodes-brightdata.brightData",
+      "typeVersion": 1,
+      "position": [
+        672,
+        112
+      ],
+      "parameters": {
+        "resource": "webScrapper",
+        "operation": "monitorProgressSnapshot",
+        "snapshot_id": "={{ $json.snapshot_id }}"
+      },
+      "credentials": {
+        "brightdataApi": {
+          "id": "l5yOfpHzFED5RbQf",
+          "name": "BrightData account"
+        }
+      }
+    },
+    {
+      "id": "919bb685-0525-417e-b241-fd63c9c94a4e",
+      "name": "Keep Ready Reddit Snapshot",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        112
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "return $input.all().filter(x => x.json.status === 'ready').map(x => ({ json: x.json }));"
+      }
+    },
+    {
+      "id": "2ce7e6a1-4ed5-448f-b59f-c557b757e9c8",
+      "name": "Download Ready Reddit Snapshot",
+      "type": "@brightdata/n8n-nodes-brightdata.brightData",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        112
+      ],
+      "parameters": {
+        "resource": "webScrapper",
+        "operation": "downloadSnapshot",
+        "snapshot_id": "={{ $json.snapshot_id }}",
+        "format": "json",
+        "split_into_parts": false,
+        "compress": false
+      },
+      "credentials": {
+        "brightdataApi": {
+          "id": "l5yOfpHzFED5RbQf",
+          "name": "BrightData account"
+        }
+      }
+    },
+    {
+      "id": "aafdbd9e-5190-4914-a88c-0e921e0bf7bb",
+      "name": "Daily Reddit Processing Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        320
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "1948d54c-495e-4139-8fdc-7bc721efffaa",
+      "name": "Build Reddit Analysis Event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        352
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const raw = String($json.output || '').trim();\nconst cleaned = raw.replace(/^```json/i, '').replace(/```$/, '').trim();\nlet parsed = { briefs: [] };\ntry { parsed = JSON.parse(cleaned); } catch (e) { parsed = { briefs: [] }; }\nconst context = $('Prepare Compact Reddit Signals').first().json;\nconst briefs = Array.isArray(parsed.briefs) ? parsed.briefs.slice(0, 3) : [];\nreturn [{ json: { details: { snapshot_id: context.snapshot_id, sample_size: context.sample_size, brief_count: briefs.length, briefs } } }];"
+      }
+    },
+    {
+      "id": "637e0f73-170a-4faf-82af-ab93c5de19bb",
+      "name": "Save Reddit Analysis Event",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1344,
+        352
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "create",
+        "tableId": "system_events",
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "event_type",
+              "fieldValue": "reddit_analysis_completed"
+            },
+            {
+              "fieldId": "severity",
+              "fieldValue": "info"
+            },
+            {
+              "fieldId": "entity_type",
+              "fieldValue": "reddit_snapshot"
+            },
+            {
+              "fieldId": "message",
+              "fieldValue": "Reddit opportunity analysis completed"
+            },
+            {
+              "fieldId": "details",
+              "fieldValue": "={{ $json.details }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Prepare Compact Reddit Signals": {
+      "main": [
+        [
+          {
+            "node": "Create Engineering Opportunity Briefs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "NVIDIA Nemotron": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Create Engineering Opportunity Briefs",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Sample Analysis": {
+      "main": [
+        [
+          {
+            "node": "Read Recent Snapshot Events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily Reddit Processing Schedule": {
+      "main": [
+        [
+          {
+            "node": "Read Recent Snapshot Events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Recent Snapshot Events": {
+      "main": [
+        [
+          {
+            "node": "Select Pending Reddit Snapshot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select Pending Reddit Snapshot": {
+      "main": [
+        [
+          {
+            "node": "Check Reddit Snapshot Progress",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Reddit Snapshot Progress": {
+      "main": [
+        [
+          {
+            "node": "Keep Ready Reddit Snapshot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep Ready Reddit Snapshot": {
+      "main": [
+        [
+          {
+            "node": "Download Ready Reddit Snapshot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Ready Reddit Snapshot": {
+      "main": [
+        [
+          {
+            "node": "Prepare Compact Reddit Signals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Engineering Opportunity Briefs": {
+      "main": [
+        [
+          {
+            "node": "Build Reddit Analysis Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Reddit Analysis Event": {
+      "main": [
+        [
+          {
+            "node": "Save Reddit Analysis Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "timezone": "Africa/Lagos",
+    "saveExecutionProgress": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none"
+  }
+}
