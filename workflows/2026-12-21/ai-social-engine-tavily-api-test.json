@@ -1,0 +1,121 @@
+{
+  "name": "AI Social Engine — Tavily API Test",
+  "nodes": [
+    {
+      "id": "5e152ce8-1144-4439-93e0-5b4e0e89f354",
+      "name": "Manual Test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        112
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "ded3c96d-3e72-457d-a48d-3e04d0951d0a",
+      "name": "Tavily Search Smoke Test",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        224,
+        112
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "Use Tavily Search to find the official NVIDIA documentation page for the Nemotron 3.5 Super VL model. Return exactly two fields: title and URL. Only use a result actually returned by Tavily.",
+        "options": {
+          "systemMessage": "This is a read-only connectivity test. You must call the connected Tavily Search tool once. Do not write an article or invent results.",
+          "maxIterations": 3,
+          "forceToolCallOnFirstIteration": true
+        }
+      }
+    },
+    {
+      "id": "385c08e7-d405-43a6-b7a9-d2ca9a694684",
+      "name": "NVIDIA Nemotron",
+      "type": "@n8n/n8n-nodes-langchain.lmChatNvidia",
+      "typeVersion": 1,
+      "position": [
+        240,
+        336
+      ],
+      "parameters": {
+        "model": "={{ 'nvidia/nemotron-3.5-super-vl-120b-a12b' }}",
+        "options": {
+          "temperature": 0.2,
+          "maxTokens": 500,
+          "timeout": 120000,
+          "maxRetries": 1
+        }
+      },
+      "credentials": {
+        "nvidiaApi": {
+          "id": "YX5QWgZzVmrNJnwP",
+          "name": "NVIDIA Nemotron account"
+        }
+      }
+    },
+    {
+      "id": "1250caad-5a0c-4496-8d75-5367865097f8",
+      "name": "Tavily Search",
+      "type": "@n8n/mcp-registry.tavily",
+      "typeVersion": 1.1,
+      "position": [
+        368,
+        336
+      ],
+      "parameters": {
+        "include": "all",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "credentials": {
+        "tavilyMcpOAuth2Api": {
+          "id": "5DhcuWRc8MK2gUEN",
+          "name": "Tavily account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Manual Test": {
+      "main": [
+        [
+          {
+            "node": "Tavily Search Smoke Test",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "NVIDIA Nemotron": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Tavily Search Smoke Test",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tavily Search": {
+      "ai_tool": [
+        [
+          {
+            "node": "Tavily Search Smoke Test",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  }
+}
