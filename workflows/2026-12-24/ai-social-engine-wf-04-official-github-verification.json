@@ -1,0 +1,425 @@
+{
+  "name": "AI Social Engine — WF-04 Official GitHub Verification",
+  "nodes": [
+    {
+      "id": "5ad1deab-738d-47a2-8c09-f766d38cb043",
+      "name": "Manual GitHub Verification",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        16
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "6552318b-562a-4568-acac-c39fe1331671",
+      "name": "Read Recent Discovery Events",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        224,
+        112
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "getAll",
+        "tableId": "system_events",
+        "returnAll": false,
+        "limit": 100,
+        "orderBy": "created_at.desc",
+        "filterType": "none"
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "e436fbc6-2033-47be-afc3-ecd8d4ffe725",
+      "name": "Select Top 3 Unverified Repo Candidates",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        112
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const rows=$input.all().map(x=>x.json);\nconst processedRepos=new Set();\nfor(const event of rows.filter(e=>e.event_type==='github_verification_completed')){\n  const results=Array.isArray(event.details?.results)?event.details.results:[];\n  for(const result of results)if(result?.repository&&result.verification_status==='completed')processedRepos.add(String(result.repository).toLowerCase());\n}\nconst batches=rows.filter(e=>e.event_type==='github_discovery_completed'&&Array.isArray(e.details?.candidates)).sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));\nfor(const batch of batches){\n  const candidates=batch.details.candidates.filter(c=>c&&c.repository&&!c.archived&&!c.fork&&Number(c.stars||0)>=100&&c.license&&c.license!=='NOASSERTION'&&!processedRepos.has(String(c.repository).toLowerCase()));\n  if(candidates.length)return candidates.slice(0,3).map(c=>({json:{...c,discovery_event_id:String(batch.id)}}));\n}\nreturn [];"
+      }
+    },
+    {
+      "id": "e0a95bad-4ace-4cb0-9c19-2c34619431bf",
+      "name": "Fetch Official Repository Metadata",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        672,
+        112
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ \"https://api.github.com/repos/\" + $json.repository }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "githubApi": {
+          "id": "n7jUeXRd8ZbdEArn",
+          "name": "GitHub account"
+        }
+      }
+    },
+    {
+      "id": "3427e49e-775c-4406-b911-6cb1d85b9349",
+      "name": "Fetch Official Repository README",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        896,
+        112
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ \"https://api.github.com/repos/\" + $json.full_name + \"/readme\" }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "githubApi": {
+          "id": "n7jUeXRd8ZbdEArn",
+          "name": "GitHub account"
+        }
+      }
+    },
+    {
+      "id": "f92aad37-deaf-4b70-9a90-480443ba52f3",
+      "name": "Prepare Official Repository Evidence",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        112
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const readmes=$input.all();\nconst metadata=$('Fetch Official Repository Metadata').all();\nconst candidates=$('Select Top 3 Unverified Repo Candidates').all();\nreturn readmes.map((item,i)=>{\n const m=metadata[i]?.json||{};\n const c=candidates[i]?.json||{};\n const r=item.json||{};\n const encoded=String(r.content||'').replace(/\\n/g,'');\n const readmeText=encoded?Buffer.from(encoded,'base64').toString('utf8'):'';\n return {json:{discovery_event_id:c.discovery_event_id,candidate:{repository:c.repository,url:c.url,description:c.description,stars:c.stars,topics:c.topics,search_license:c.license},official:{full_name:m.full_name,html_url:m.html_url,description:m.description,license:m.license?.spdx_id||null,stars:m.stargazers_count,forks:m.forks_count,pushed_at:m.pushed_at,archived:m.archived,fork:m.fork,topics:m.topics||[],default_branch:m.default_branch,readme_url:r.html_url||r.download_url||null},readme_excerpt:readmeText.slice(0,10000)}};\n});"
+      }
+    },
+    {
+      "id": "b889ad98-7ac3-40fd-87da-5cd8cbddc0cc",
+      "name": "Build Verified Repository Batch Event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1696,
+        112
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const outputs=$input.all();const evidence=$('Prepare Official Repository Evidence').all();const visuals=$('Attach Official Repository Visuals').all();const fence=String.fromCharCode(96).repeat(3);const results=outputs.map((item,i)=>{const raw=String(item.json.output||'').trim();const cleaned=raw.replace(fence+'json','').replace(fence,'').trim();let review={verified:false,recommendable:false,rejection_reason:'NVIDIA returned an empty or invalid structured response; retry required.',verification_status:'retry_required'};try{review=JSON.parse(cleaned);review.verification_status='completed';}catch(e){}const base=evidence[i]?.json||{};const visual=visuals[i]?.json||{};return {repository:base.official?.full_name||base.candidate?.repository||null,url:base.official?.html_url||base.candidate?.url||null,readme_url:base.official?.readme_url||null,license:base.official?.license||null,pushed_at:base.official?.pushed_at||null,archived:base.official?.archived??null,stars:base.official?.stars??null,verified:review.verified===true,recommendable:review.recommendable===true,verification_status:review.verification_status||'completed',title:String(review.title||''),summary:String(review.summary||''),angle:String(review.angle||''),audience_value:String(review.audience_value||''),limitations:String(review.limitations||''),who_benefits:String(review.who_benefits||''),license_status:String(review.license_status||''),confidence:String(review.confidence||'low'),relevance_score:Number(review.relevance_score||0),freshness_score:Number(review.freshness_score||0),originality_score:Number(review.originality_score||0),rejection_reason:String(review.rejection_reason||''),image_url:visual.image_url||null,image_source:visual.image_source||null,image_candidates:Array.isArray(visual.image_candidates)?visual.image_candidates:[]};});const discoveryId=String(evidence[0]?.json?.discovery_event_id||'');return [{json:{details:{discovery_event_id:discoveryId,candidate_count:results.length,verified_count:results.filter(x=>x.verified).length,recommendable_count:results.filter(x=>x.verified&&x.recommendable).length,retry_required_count:results.filter(x=>x.verification_status==='retry_required').length,results}}}];"
+      }
+    },
+    {
+      "id": "e2c130c7-02b7-46b3-a107-191b0227d375",
+      "name": "Save Official Repository Verification",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1920,
+        112
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "create",
+        "tableId": "system_events",
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "event_type",
+              "fieldValue": "github_verification_completed"
+            },
+            {
+              "fieldId": "severity",
+              "fieldValue": "info"
+            },
+            {
+              "fieldId": "entity_type",
+              "fieldValue": "github_discovery"
+            },
+            {
+              "fieldId": "message",
+              "fieldValue": "Official GitHub repository verification completed"
+            },
+            {
+              "fieldId": "details",
+              "fieldValue": "={{ $json.details }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "8327406e-eeea-42ac-919c-5aa22a062d0b",
+      "name": "Daily GitHub Verification",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        208
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 10,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "b33d3bd3-68fa-4dfe-bf5d-1a2d79c0d1f0",
+      "name": "Fetch Official Repository Social Preview",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1248,
+        96
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.official.html_url }}",
+        "authentication": "none",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "be09ac72-defd-4fe2-ab50-52e9074b92ab",
+      "name": "Attach Official Repository Visuals",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1472,
+        96
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const pages=$input.all();\nconst evidence=$('Prepare Official Repository Evidence').all();\nfunction decode(s){return String(s||'').replace(/&amp;/g,'&').replace(/&#x2F;/g,'/').replace(/&quot;/g,'\"');}\nfunction attr(tag,name){const d=new RegExp(name+'=\"([^\"]+)\"','i').exec(tag);const s=new RegExp(name+\"='([^']+)'\",'i').exec(tag);return decode((d||s||[])[1]||'');}\nfunction resolve(url,repo,branch){let u=String(url||'').trim();if(u.startsWith('./'))u=u.slice(2);if(!/^https?:\\/\\//i.test(u)&&!u.startsWith('data:'))u='https://raw.githubusercontent.com/'+repo+'/'+branch+'/'+u.replace(/^\\/+/,'');return u;}\nfunction usable(url){return /\\.(png|jpe?g|webp|gif)(?:[?#]|$)/i.test(url)||/opengraph\\.githubassets\\.com/i.test(url);}\nreturn pages.map((item,i)=>{\n  const base=evidence[i]?.json||{};\n  const html=String(item.json?.data||item.json?.body||item.json?.html||'');\n  const found=[];\n  const tags=html.match(/<meta\\b[^>]*>/gi)||[];\n  for(const tag of tags){const key=(attr(tag,'property')||attr(tag,'name')).toLowerCase();if(key==='og:image'||key==='twitter:image'){const url=attr(tag,'content');if(/^https:\\/\\//i.test(url)&&usable(url))found.push({url,source:key});}}\n  const repo=base.official?.full_name||base.candidate?.repository||'';\n  const branch=base.official?.default_branch||'main';\n  const readme=String(base.readme_excerpt||'');\n  const imgs=[];\n  const md=/!\\[[^\\]]*\\]\\(([^)\\s]+)(?:\\s+[^)]*)?\\)/g;let m;\n  while((m=md.exec(readme))!==null){const url=resolve(m[1],repo,branch);if(/^https:\\/\\//i.test(url)&&usable(url)&&!/(shields\\.io|badge|github\\.com\\/.*\\/actions\\/workflows)/i.test(url))imgs.push({url,source:'readme_image'});}\n  const htmlImgs=readme.match(/<img\\b[^>]*>/gi)||[];\n  for(const tag of htmlImgs){const url=resolve(attr(tag,'src'),repo,branch);if(/^https:\\/\\//i.test(url)&&usable(url)&&!/(shields\\.io|badge)/i.test(url))imgs.push({url,source:'readme_image'});}\n  const all=[...found,...imgs].filter((x,j,a)=>a.findIndex(y=>y.url===x.url)===j).slice(0,6);\n  return {json:{...base,image_candidates:all,image_url:all[0]?.url||null,image_source:all[0]?.source||null}};\n});"
+      }
+    },
+    {
+      "id": "674848f4-ad77-4161-91b3-6bae7ab7de2c",
+      "name": "Review Official Repository for Audience Value",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        112
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const items=$input.all();\nconst technicalTerms=[['AI/ML',/\\b(ai|artificial intelligence|machine learning|llm|model|inference|embedding|rag|agent|neural|transformer)\\b/gi],['developer tooling',/\\b(developer|sdk|api|cli|debug|testing|test framework|compiler|runtime|observability|monitoring|logging)\\b/gi],['infrastructure',/\\b(database|postgres|redis|kubernetes|docker|cloud|server|deployment|workflow|queue|distributed|orchestration)\\b/gi],['security',/\\b(security|auth|authentication|authorization|encryption|vulnerability|scanner)\\b/gi],['data engineering',/\\b(data pipeline|etl|analytics|streaming|vector|search engine|indexing)\\b/gi]];\nconst blocked=/\\b(casino|betting|sportsbook|forex signals|crypto signals|adult content|dating bot|followers bot|giveaway bot|scraper for credentials)\\b/i;\nfunction matches(text,re){return [...new Set((text.match(re)||[]).map(x=>x.toLowerCase()))].length;}\nreturn items.map(item=>{const d=item.json||{};const o=d.official||{};const c=d.candidate||{};const readme=String(d.readme_excerpt||'');const description=String(o.description||c.description||'');const repo=String(o.full_name||c.repository||'');const license=String(o.license||'');const pushed=o.pushed_at?new Date(o.pushed_at):null;const ageDays=pushed&&!Number.isNaN(pushed.getTime())?Math.max(0,(Date.now()-pushed.getTime())/86400000):9999;const evidenceText=(description+' '+readme).slice(0,12000);const matched=technicalTerms.filter(([,re])=>matches(evidenceText,re)>0).map(([name])=>name);const identityOk=!!repo&&!!o.html_url&&repo.toLowerCase()===String(c.repository||repo).toLowerCase();const licenseOk=!!license&&!/^(NOASSERTION|UNKNOWN|null)$/i.test(license);const readmeOk=readme.trim().length>=500;const active=o.archived===false&&ageDays<=730;const verified=identityOk&&licenseOk&&readmeOk&&o.archived===false;const relevanceScore=Math.min(95,Math.max(0,matched.length*18+(description?12:0)+(readmeOk?12:0)));const freshnessScore=ageDays<=30?95:ageDays<=90?85:ageDays<=365?65:ageDays<=730?40:10;const recommendable=verified&&active&&matched.length>=2&&!blocked.test(evidenceText)&&relevanceScore>=55;const reason=!identityOk?'Repository identity could not be cross-checked against official metadata.':!licenseOk?'License is missing or unclear.':!readmeOk?'README evidence is too limited for a responsible recommendation.':o.archived?'Repository is archived.':!active?'Repository activity is too old for this shortlist.':matched.length<2?'README and description do not show enough clear software/AI engineering relevance.':blocked.test(evidenceText)?'Project category is outside the professional engineering audience.':!recommendable?'Evidence did not meet the conservative recommendation threshold.':'';const summary=description||readme.replace(/\\s+/g,' ').slice(0,260);const review={verified,recommendable,title:repo,summary,angle:matched.length?'Evaluate its documented '+matched.join(', ')+' workflow against the team actual requirements.':'Review the README and project scope before considering adoption.',audience_value:matched.length?'Potentially relevant to engineers working with '+matched.join(', ')+'. The README should be checked for fit before adoption.':'Insufficient evidence of a clear engineering use case.',limitations:!readmeOk?'README is too short to establish capabilities.':'Assessment is based only on public repository metadata and README text; no code execution, security audit, or benchmark was performed.',who_benefits:matched.length?'Software and AI engineers whose work overlaps '+matched.join(', ')+'.':'No specific engineering audience established.',license_status:licenseOk?license:'Unclear or missing',confidence:verified?(recommendable?'medium':'low'):'low',relevance_score:relevanceScore,freshness_score:freshnessScore,originality_score:Math.min(85,matched.length*15+20),rejection_reason:reason};return {json:{output:JSON.stringify(review)}};});"
+      }
+    }
+  ],
+  "connections": {
+    "Manual GitHub Verification": {
+      "main": [
+        [
+          {
+            "node": "Read Recent Discovery Events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Recent Discovery Events": {
+      "main": [
+        [
+          {
+            "node": "Select Top 3 Unverified Repo Candidates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select Top 3 Unverified Repo Candidates": {
+      "main": [
+        [
+          {
+            "node": "Fetch Official Repository Metadata",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Official Repository Metadata": {
+      "main": [
+        [
+          {
+            "node": "Fetch Official Repository README",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Official Repository README": {
+      "main": [
+        [
+          {
+            "node": "Prepare Official Repository Evidence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Official Repository Evidence": {
+      "main": [
+        [
+          {
+            "node": "Fetch Official Repository Social Preview",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Verified Repository Batch Event": {
+      "main": [
+        [
+          {
+            "node": "Save Official Repository Verification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily GitHub Verification": {
+      "main": [
+        [
+          {
+            "node": "Read Recent Discovery Events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Official Repository Social Preview": {
+      "main": [
+        [
+          {
+            "node": "Attach Official Repository Visuals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Attach Official Repository Visuals": {
+      "main": [
+        [
+          {
+            "node": "Review Official Repository for Audience Value",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Review Official Repository for Audience Value": {
+      "main": [
+        [
+          {
+            "node": "Build Verified Repository Batch Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "timezone": "Africa/Lagos",
+    "saveExecutionProgress": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none"
+  }
+}
