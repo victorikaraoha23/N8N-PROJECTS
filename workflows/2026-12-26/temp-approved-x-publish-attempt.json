@@ -1,0 +1,96 @@
+{
+  "name": "TEMP — Approved X Publish Attempt",
+  "nodes": [
+    {
+      "id": "dcc1e76d-3664-436d-8ae8-dfd183face0a",
+      "name": "Manual Approved X Publish Attempt",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "a3df8fa4-e260-4f03-ad79-3bb49ddc38aa",
+      "name": "Publish Existing Approved X Variant",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://zernio.com/api/v1/posts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "129b58fc-1e31-4163-930b-66b7c0b7fd6f"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": {
+          "content": "Shipping AI wrappers and building in public won’t get you paying users. Finish one narrow product and sell it directly to one customer first. Distribution beats code output.",
+          "platforms": [
+            {
+              "platform": "twitter",
+              "accountId": "6b0a9616706fc483b917218e"
+            }
+          ],
+          "publishNow": true,
+          "mediaItems": [
+            {
+              "type": "image",
+              "url": "https://media.zernio.com/temp/1795892343349_9fba72dedfb2f94e_ai-social-463d02bc-66a7-4986-81f1-be5953f7ef82.jpg"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 120000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "Cs2fwFKjbiJmWaWR",
+          "name": "Zernio API"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Manual Approved X Publish Attempt": {
+      "main": [
+        [
+          {
+            "node": "Publish Existing Approved X Variant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  }
+}
