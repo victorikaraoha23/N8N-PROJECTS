@@ -1,0 +1,56 @@
+{
+  "name": "AI Social Engine — Reddit Snapshot Status",
+  "nodes": [
+    {
+      "id": "84e011ef-2b58-41b6-a44c-fb3fbd0254bc",
+      "name": "Check Reddit Snapshot Status",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "3021d524-f5b8-4b02-91dd-d3ced3d148bf",
+      "name": "Check Bright Data Snapshot Progress",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.brightdata.com/datasets/v3/progress/sd_mx0fs3k21iw2m5ps5k",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "brightdataApi",
+        "options": {}
+      },
+      "credentials": {
+        "brightdataApi": {
+          "id": "l5yOfpHzFED5RbQf",
+          "name": "BrightData account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Check Reddit Snapshot Status": {
+      "main": [
+        [
+          {
+            "node": "Check Bright Data Snapshot Progress",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  }
+}
