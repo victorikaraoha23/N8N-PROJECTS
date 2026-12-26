@@ -1,0 +1,1419 @@
+{
+  "name": "Prismbyte — Five-Locale Full-Article Translation & QA",
+  "nodes": [
+    {
+      "id": "7d4648cc-62dd-45c1-8958-5bda07ace2a4",
+      "name": "Validate Source and Fan Out Five Locales",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const p=$json.body??$json;\nif(p.sourceStatus!=='published')throw new Error('Translation is permitted only after the English source is confirmed published.');\nfor(const k of ['sourceArticleId','slug','title','description','markdown','category','author','featuredImage','featuredImageAlt','imageSource','publicationDate'])if(!String(p[k]??'').trim())throw new Error('Missing published source field: '+k);\nif(String(p.sourceArticleId)!==String(p.slug))throw new Error('Source article identity must match its canonical slug.');\nfor(const k of ['tags','sources'])if(typeof p[k]==='string'){try{p[k]=JSON.parse(p[k])}catch(e){throw new Error('Source '+k+' must be valid JSON.');}}\nif(!Array.isArray(p.tags))p.tags=[];\nif(!Array.isArray(p.sources)||p.sources.length<2||p.sources.some(u=>typeof u!=='string'||!/^https:\\/\\//i.test(u)))throw new Error('Published source must contain at least two HTTPS source URLs.');\nif(!['ai-saas','automation','troubleshooting'].includes(p.category))throw new Error('Unsupported category.');\nif(!/^\\d{4}-\\d{2}-\\d{2}$/.test(p.publicationDate))throw new Error('Publication date must be YYYY-MM-DD.');\nif(typeof p.affiliateDisclosure!=='boolean')throw new Error('Affiliate disclosure must be boolean.');\nif(!/^https:\\/\\//i.test(p.featuredImage)||!String(p.featuredImageAlt).trim())throw new Error('Published featured image metadata is invalid.');\nconst ls=[{locale:'es',language:'Spanish',market:'Spain and Spanish-speaking readers'},{locale:'pt-BR',language:'Brazilian Portuguese',market:'Brazil'},{locale:'fr',language:'French',market:'France and French-speaking readers'},{locale:'de',language:'German',market:'Germany and German-speaking readers'},{locale:'ja',language:'Japanese',market:'Japan'}];\nreturn ls.map(l=>({json:{...p,...l,sourceSlug:p.slug,translationStatus:'draft',qaStatus:'pending',attempt:1}}));"
+      }
+    },
+    {
+      "id": "8d0b61df-e7b0-45df-bef7-61dfaf758a04",
+      "name": "OpenRouter — Primary Translation",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        520,
+        620
+      ],
+      "parameters": {
+        "model": "openrouter/free",
+        "options": {
+          "temperature": 0.15,
+          "maxTokens": 12000,
+          "timeout": 300000,
+          "maxRetries": 1,
+          "providerRouting": {
+            "allowFallbacks": true,
+            "ignore": "openai"
+          }
+        },
+        "parameters": {
+          "options": {
+            "providerRouting": {
+              "ignore": [
+                "openai"
+              ]
+            }
+          }
+        }
+      },
+      "credentials": {
+        "openRouterApi": {
+          "id": "tXV34j8GdgjTO9xz",
+          "name": "OpenRouter account"
+        }
+      }
+    },
+    {
+      "id": "db137eb0-2039-457e-b325-8963ebe53a74",
+      "name": "OpenRouter — Independent Localization QA",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        840,
+        620
+      ],
+      "parameters": {
+        "model": "openrouter/free",
+        "options": {
+          "temperature": 0,
+          "maxTokens": 8192,
+          "responseFormat": "json_object",
+          "timeout": 180000,
+          "maxRetries": 2,
+          "providerRouting": {
+            "allowFallbacks": true,
+            "ignore": "openai"
+          }
+        },
+        "parameters": {
+          "options": {
+            "providerRouting": {
+              "ignore": [
+                "openai"
+              ]
+            }
+          }
+        }
+      },
+      "credentials": {
+        "openRouterApi": {
+          "id": "tXV34j8GdgjTO9xz",
+          "name": "OpenRouter account"
+        }
+      }
+    },
+    {
+      "id": "9ce5feb4-9149-43bb-91e2-91737c4f16f4",
+      "name": "Enforce QA and Keep Draft Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1180,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const urls=s=>{const a=String(s||'').match(/https?:\\/\\/[^\\s<>)\\]]+/gi)||[];return a.map(x=>x.replace(/[.,;!?]+$/,''));};\nconst count=(s,re)=>(String(s||'').match(re)||[]).length;\nreturn $input.all().map(i=>{\n const p=i.json,s=p.source||{},t=p.translation||{},q=p.qa||{};\n const issues=Array.isArray(q.issues)?q.issues.map(String):[];\n if(!t.markdown||!String(t.markdown).trim())issues.push('Translated article is empty.');\n if(String(t.sourceArticleId)!==String(s.sourceArticleId)||String(t.locale)!==String(s.locale))issues.push('Source article or locale identity mismatch.');\n if(String(t.category)!==String(s.category))issues.push('Article category changed.');\n if(JSON.stringify(urls(s.markdown))!==JSON.stringify(urls(t.markdown)))issues.push('One or more source URLs or links changed.');\n if(count(s.markdown,/^\\x60{3}/gm)!==count(t.markdown,/^\\x60{3}/gm))issues.push('Code block structure changed.');\n if(String(t.publicationDate||'')!==String(s.publicationDate||''))issues.push('Publication date changed.');\n if(!t.title||!t.description||!t.slug||!Array.isArray(t.tags)||!t.featuredImageAlt)issues.push('Required localized SEO metadata is missing.');\n const pass=String(q.status||'').toUpperCase()==='PASS'&&issues.length===0;\n return {json:{...s,...t,source:s,translation:t,qa:{status:pass?'PASS':'FAIL',issues},qaStatus:pass?'passed':'held',translationStatus:'draft',publicationAllowed:false,reviewRequired:true,attempt:1}};\n});"
+      }
+    },
+    {
+      "id": "6f6a24af-d22c-4f9f-ab84-9d61fc78c243",
+      "name": "Return Localized Draft Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const expected=['es','pt-BR','fr','de','ja'];\nconst sources=$('Validate Source and Fan Out Five Locales').all().map(x=>x.json);\nconst outcomes=$input.all().map(x=>x.json||{});\nconst sourceId=String(sources[0]?.sourceArticleId||'');\nif(!sourceId||sources.length!==5)throw new Error('Expected exactly five validated source locale items.');\nconst out=[];\nfor(const locale of expected){\n const source=sources.find(s=>String(s.locale)===locale&&String(s.sourceArticleId)===sourceId);\n if(!source)throw new Error('Validated source locale missing: '+locale);\n const matches=outcomes.filter(p=>String(p.sourceArticleId||p.source?.sourceArticleId||'')===sourceId&&String(p.locale||p.source?.locale||'')===locale);\n const p=matches.find(x=>x.qaStatus==='passed'&&String(x.markdown||x.translation?.markdown||'').trim())||matches[0];\n const t=p?.translation||p||{};\n const q=p?.qa||{status:'FAIL',issues:['No locale-specific QA result was produced; held by reconciliation gate.']};\n const passed=matches.length===1&&!!p&&p.qaStatus==='passed'&&String(t.markdown||p.markdown||'').trim()&&String(q.status||'').toUpperCase()==='PASS';\n out.push({json:{\n sourceArticleId:source.sourceArticleId,sourceSlug:source.slug,locale,language:source.language,\n slug:passed?(t.slug||p.slug||source.slug):source.slug,\n title:passed?(t.title||p.title||source.title):source.title,\n description:passed?(t.description||p.description||source.description):source.description,\n category:source.category,tags:passed?(Array.isArray(t.tags)?t.tags:(p.tags||source.tags||[])):(source.tags||[]),\n sources:source.sources||[],author:source.author,featuredImage:source.featuredImage,\n featuredImageAlt:passed?(t.featuredImageAlt||p.featuredImageAlt||source.featuredImageAlt):source.featuredImageAlt,\n imageSource:source.imageSource,affiliateDisclosure:source.affiliateDisclosure,publicationDate:source.publicationDate||'',\n markdown:passed?String(t.markdown||p.markdown):'',\n qa:passed?q:{status:'FAIL',issues:Array.isArray(q.issues)&&q.issues.length?q.issues:['Translation missing, invalid, or failed locale-specific QA.']},\n qaStatus:passed?'passed':'held',translationStatus:'draft',publicationAllowed:false,reviewRequired:true,\n reconciliationStatus:matches.length===1?'matched':matches.length===0?'missing':'duplicate_results'\n }});\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "36638c02-4b9c-458b-8344-c11bd85655cb",
+      "name": "NVIDIA Translation Fallback Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatNvidia",
+      "typeVersion": 1,
+      "position": [
+        520,
+        920
+      ],
+      "parameters": {
+        "model": "={{ 'nvidia/nemotron-3.5-super-vl-120b-a12b' }}",
+        "options": {
+          "maxTokens": 12000,
+          "temperature": 0.1,
+          "timeout": 300000,
+          "maxRetries": 1
+        },
+        "parameters": {
+          "options": {
+            "maxTokens": 12000
+          }
+        }
+      },
+      "credentials": {
+        "nvidiaApi": {
+          "id": "YX5QWgZzVmrNJnwP",
+          "name": "NVIDIA Nemotron account"
+        }
+      }
+    },
+    {
+      "id": "50e0db32-a68b-4489-a4b6-4712ad30679d",
+      "name": "NVIDIA QA Fallback Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatNvidia",
+      "typeVersion": 1,
+      "position": [
+        840,
+        920
+      ],
+      "parameters": {
+        "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+        "options": {
+          "temperature": 0,
+          "maxTokens": 8192,
+          "responseFormat": "json_object",
+          "timeout": 300000,
+          "maxRetries": 1
+        }
+      },
+      "credentials": {
+        "nvidiaApi": {
+          "id": "YX5QWgZzVmrNJnwP",
+          "name": "NVIDIA Nemotron account"
+        }
+      }
+    },
+    {
+      "id": "452ea016-4730-4b4a-aee4-08905b05b972",
+      "name": "Prepare Translation Review Records",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        300
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().map(x=>{const p=x.json;const safeSource=String(p.sourceArticleId).replace(/[^A-Za-z0-9_-]/g,'-');const id=safeSource+'-'+String(p.locale);const status=p.qaStatus==='passed'?'pending_review':'held';const created=new Date().toISOString();return {json:{...p,translation_id:id,review_status:status,created_at:created,decision_at:null,decision_source:'',qa_issues_json:JSON.stringify(p.qa?.issues||[])}};});"
+      }
+    },
+    {
+      "id": "108bfbad-d4d1-47d0-a2d8-2ab729ba560b",
+      "name": "Persist Translation Review Queue",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1920,
+        300
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "9upMB2UhDy8jX4sV"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "translation_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.translation_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "translation_id": "={{ $json.translation_id }}",
+            "source_article_id": "={{ $json.sourceArticleId }}",
+            "source_slug": "={{ $json.sourceSlug }}",
+            "locale": "={{ $json.locale }}",
+            "language": "={{ $json.language }}",
+            "slug": "={{ $json.slug }}",
+            "title": "={{ $json.title }}",
+            "description": "={{ $json.description }}",
+            "category": "={{ $json.category }}",
+            "tags_json": "={{ JSON.stringify($json.tags || []) }}",
+            "author": "={{ $json.author }}",
+            "featured_image": "={{ $json.featuredImage || '' }}",
+            "featured_image_alt": "={{ $json.featuredImageAlt || '' }}",
+            "image_source": "={{ $json.imageSource || '' }}",
+            "affiliate_disclosure": "={{ $json.affiliateDisclosure }}",
+            "markdown": "={{ $json.markdown }}",
+            "qa_status": "={{ $json.qaStatus }}",
+            "qa_issues_json": "={{ $json.qa_issues_json }}",
+            "review_status": "={{ $json.review_status }}",
+            "created_at": "={{ $json.created_at }}",
+            "sources_json": "={{ JSON.stringify($json.sources || []) }}",
+            "decision_at": "={{ $json.decision_at }}",
+            "decision_source": "={{ $json.decision_source }}"
+          },
+          "schema": [
+            {
+              "id": "translation_id",
+              "displayName": "translation_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source_article_id",
+              "displayName": "source_article_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source_slug",
+              "displayName": "source_slug",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "locale",
+              "displayName": "locale",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "language",
+              "displayName": "language",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "slug",
+              "displayName": "slug",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "description",
+              "displayName": "description",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "category",
+              "displayName": "category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "tags_json",
+              "displayName": "tags_json",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "author",
+              "displayName": "author",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "featured_image",
+              "displayName": "featured_image",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "featured_image_alt",
+              "displayName": "featured_image_alt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "image_source",
+              "displayName": "image_source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "affiliate_disclosure",
+              "displayName": "affiliate_disclosure",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "boolean",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "markdown",
+              "displayName": "markdown",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "qa_status",
+              "displayName": "qa_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "qa_issues_json",
+              "displayName": "qa_issues_json",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "review_status",
+              "displayName": "review_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "decision_at",
+              "displayName": "decision_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "date",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "decision_source",
+              "displayName": "decision_source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "date",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "sources_json",
+              "displayName": "sources_json",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "8aca1a9e-5f63-4801-b7ce-ef29b94be79d",
+      "name": "Return Translation Review Submission Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const items=$('Return Localized Draft Payload').all().map(x=>x.json||{});if(!items.length)throw new Error('No locale results were produced.');const expected=['es','pt-BR','fr','de','ja'];const by=new Map(items.map(x=>[String(x.locale),x]));const missing=expected.filter(l=>!by.has(l));if(missing.length)throw new Error('Missing locale results: '+missing.join(', '));const translations=expected.map(l=>{const x=by.get(l);const translation_id=String(x.sourceArticleId).replace(/[^A-Za-z0-9_-]/g,'-')+'-'+x.locale;return {...x,translation_id};});const passed=translations.filter(x=>x.qaStatus==='passed');const held=translations.filter(x=>x.qaStatus!=='passed');const lines=passed.map(x=>x.locale+' ('+x.language+') — '+x.translation_id+'\\n/approve-translation '+x.translation_id+'  |  /reject-translation '+x.translation_id);const heldLines=held.map(x=>x.locale+': held — '+(x.qa?.issues||[]).join('; '));const telegramMessage='PRISMBYTE — TRANSLATIONS READY\\nSource article: '+translations[0].sourceArticleId+'\\n\\nQA-passed locales awaiting your decision:\\n'+(lines.join('\\n\\n')||'None')+'\\n\\nHeld locales:\\n'+(heldLines.join('\\n')||'None')+'\\n\\nEach locale is independent. Approval publishes only that translation and is accepted only after its English source is live. English publication is unaffected.';return [{json:{ok:true,sourceArticleId:translations[0].sourceArticleId,translations,eligibleLocales:passed.map(x=>x.locale),heldLocales:held.map(x=>x.locale),expectedLocales:expected,bundleReady:passed.length===5,publicationAllowed:false,reviewRequired:true,telegramMessage,message:passed.length+' of 5 translations passed fidelity QA; each locale is saved independently.'}}];"
+      }
+    },
+    {
+      "id": "17e873e3-f8cf-48f5-a707-65376ab6cac1",
+      "name": "Receive Approved English Article from WF-01",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "sourceArticleId",
+              "type": "string"
+            },
+            {
+              "name": "sourceStatus",
+              "type": "string"
+            },
+            {
+              "name": "slug",
+              "type": "string"
+            },
+            {
+              "name": "title",
+              "type": "string"
+            },
+            {
+              "name": "description",
+              "type": "string"
+            },
+            {
+              "name": "markdown",
+              "type": "string"
+            },
+            {
+              "name": "category",
+              "type": "string"
+            },
+            {
+              "name": "tags",
+              "type": "string"
+            },
+            {
+              "name": "author",
+              "type": "string"
+            },
+            {
+              "name": "featuredImage",
+              "type": "string"
+            },
+            {
+              "name": "featuredImageAlt",
+              "type": "string"
+            },
+            {
+              "name": "imageSource",
+              "type": "string"
+            },
+            {
+              "name": "sources",
+              "type": "string"
+            },
+            {
+              "name": "affiliateDisclosure",
+              "type": "boolean"
+            },
+            {
+              "name": "publicationDate",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "6f21f5f5-74f2-49cb-a05a-efe9a894f736",
+      "name": "Classify Primary Translation Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -260,
+        260
+      ],
+      "parameters": {
+        "jsCode": "function parse(v){const s=String(v??'').trim().replace(/^\\s*`{3}(?:json)?\\s*/i,'').replace(/\\s*`{3}\\s*$/,'');const a=s.indexOf('{');if(a<0)return null;let d=0,q=false,e=false;for(let i=a;i<s.length;i++){const c=s[i];if(q){if(e)e=false;else if(c==='\\\\')e=true;else if(c==='\"')q=false;}else if(c==='\"')q=true;else if(c==='{')d++;else if(c==='}'&&--d===0){try{return JSON.parse(s.slice(a,i+1))}catch{return null;}}}return null;}\nconst sources=$('Validate Source and Fan Out Five Locales').all().map(x=>x.json);\nreturn $input.all().map((item,index)=>{\n const pair=Array.isArray(item.pairedItem)?item.pairedItem[0]:item.pairedItem;\n const pi=Number(pair?.item);\n const raw=item.json?.output??item.json?.text??item.json?.response??'';\n const parsed=parse(raw);\n let source=parsed?sources.find(s=>String(s.sourceArticleId)===String(parsed.sourceArticleId)&&String(s.locale)===String(parsed.locale)):null;\n if(!source&&Number.isInteger(pi))source=sources[pi];\n if(!source)throw new Error('Cannot safely identify source locale for primary translation output '+index+'; refusing positional reassignment.');\n const valid=!!parsed&&String(parsed.sourceArticleId)===String(source.sourceArticleId)&&String(parsed.locale)===String(source.locale)&&typeof parsed.markdown==='string'&&!!parsed.markdown.trim()&&typeof parsed.title==='string'&&!!parsed.title.trim()&&typeof parsed.description==='string'&&!!parsed.description.trim()&&typeof parsed.slug==='string'&&/^[\\p{L}\\p{N}][\\p{L}\\p{N}-]*$/u.test(parsed.slug)&&Array.isArray(parsed.tags)&&typeof parsed.featuredImageAlt==='string'&&!!parsed.featuredImageAlt.trim();\n return {json:{source,translation:valid?{...parsed,category:source.category,author:source.author,featuredImage:source.featuredImage,imageSource:source.imageSource,affiliateDisclosure:source.affiliateDisclosure,sources:source.sources||[],publicationDate:source.publicationDate||''}:null,translationValid:valid,translationError:valid?'':String(item.json?.error?.message||'Primary translation response was empty, truncated or invalid JSON.')}};\n});"
+      }
+    },
+    {
+      "id": "84849886-9e04-4d06-9188-1b83550c5273",
+      "name": "Classify Localization QA Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1080,
+        300
+      ],
+      "parameters": {
+        "jsCode": "function parse(v) {\n  const s = String(v ?? '').trim()\n    .replace(/^\\s*\\x60{3}(?:json)?\\s*/i, '')\n    .replace(/\\s*\\x60{3}\\s*$/, '');\n  const a = s.indexOf('{');\n  if (a < 0) return null;\n  let depth = 0, quoted = false, escaped = false;\n  for (let i = a; i < s.length; i++) {\n    const c = s[i];\n    if (quoted) {\n      if (escaped) escaped = false;\n      else if (c === '\\\\') escaped = true;\n      else if (c === '\"') quoted = false;\n    } else if (c === '\"') quoted = true;\n    else if (c === '{') depth++;\n    else if (c === '}' && --depth === 0) {\n      try { return JSON.parse(s.slice(a, i + 1)); } catch { return null; }\n    }\n  }\n  return null;\n}\nconst bases = $('Prepare Translation QA Input').all().map(x => x.json);\nreturn $input.all().map((item, index) => {\n  const pair = Array.isArray(item.pairedItem) ? item.pairedItem[0] : item.pairedItem;\n  const pairIndex = Number(pair?.item);\n  const raw = item.json?.text ?? item.json?.output ?? item.json?.response ?? '';\n  const result = item.json && typeof item.json.status === 'string' && Array.isArray(item.json.issues)\n    ? item.json\n    : parse(raw);\n  let base = result ? bases.find(b =>\n    String(b.sourceArticleId) === String(result.sourceArticleId) &&\n    String(b.locale) === String(result.locale)\n  ) : null;\n  if (!base && Number.isInteger(pairIndex)) base = bases[pairIndex];\n  if (!base) throw new Error('QA source context missing for item ' + index);\n  const valid = !!result &&\n    ['PASS', 'FAIL'].includes(String(result.status || '').toUpperCase()) &&\n    Array.isArray(result.issues) &&\n    String(result.sourceArticleId) === String(base.sourceArticleId) &&\n    String(result.locale) === String(base.locale);\n  return {\n    json: {\n      ...base,\n      qa: valid ? { status: String(result.status).toUpperCase(), issues: result.issues } : null,\n      qaFallbackNeeded: !valid\n    }\n  };\n});"
+      }
+    },
+    {
+      "id": "e8a5d2df-4549-4cf5-8810-022de16ad2fb",
+      "name": "Localization QA Output Empty?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1300,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.qaFallbackNeeded }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "15e9c741-f3b0-45df-bef7-61dfaf758a04",
+      "name": "Independent Translation Quality Gate",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        900,
+        300
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "=Compare the English article with its translated version. Decide only whether the translation communicates the SAME article and meaning. PASS when it preserves the important meaning, facts, opinions, caveats, examples, instructions, conclusions, and does not omit or invent meaningful content. Do not demand literal word-for-word matching: natural grammar, idioms, sentence order, punctuation, and culturally normal phrasing are acceptable. Do not reject an opinion because it lacks a citation when the English version presents it as opinion. Check major omissions, added claims, changed meaning, wrong technical terms, wrong dates/numbers, broken or altered URLs, missing sections, and obvious truncation. Output ONLY JSON: {\"status\":\"PASS\",\"issues\":[],\"sourceArticleId\":\"...\",\"locale\":\"...\"} or {\"status\":\"FAIL\",\"issues\":[\"short concrete issue\"],\"sourceArticleId\":\"...\",\"locale\":\"...\"}. Use these exact identifiers: sourceArticleId={{ $json.source.sourceArticleId }}, locale={{ $json.source.locale }}. English title: {{ $json.source.title }}. English description: {{ $json.source.description }}. English publication date: {{ $json.source.publicationDate || '' }}. English article: {{ $json.source.markdown }}. Translated title: {{ $json.translation.title }}. Translated description: {{ $json.translation.description }}. Translated article: {{ $json.translation.markdown }}",
+        "hasOutputParser": false,
+        "options": {
+          "systemMessage": "You are a practical translation fidelity checker for a technology blog, not an academic examiner. Compare source and translation for equivalent meaning. Be tolerant of natural localization and stylistic differences. PASS unless there is a material omission, addition, factual change, wrong date/number, mistranslated technical meaning, broken link, or truncation. Return strict JSON only."
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "ac357650-4660-4357-b5d7-69bbfe20dfe2",
+      "name": "NVIDIA Independent QA Fallback",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        900,
+        760
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "=Compare the English article with its translated version. Decide only whether the translation communicates the SAME article and meaning. PASS when it preserves the important meaning, facts, opinions, caveats, examples, instructions, conclusions, and does not omit or invent meaningful content. Do not demand literal word-for-word matching: natural grammar, idioms, sentence order, punctuation, and culturally normal phrasing are acceptable. Do not reject an opinion because it lacks a citation when the English version presents it as opinion. Check major omissions, added claims, changed meaning, wrong technical terms, wrong dates/numbers, broken or altered URLs, missing sections, and obvious truncation. Output ONLY JSON: {\"status\":\"PASS\",\"issues\":[],\"sourceArticleId\":\"...\",\"locale\":\"...\"} or {\"status\":\"FAIL\",\"issues\":[\"short concrete issue\"],\"sourceArticleId\":\"...\",\"locale\":\"...\"}. Use these exact identifiers: sourceArticleId={{ $json.source.sourceArticleId }}, locale={{ $json.source.locale }}. English title: {{ $json.source.title }}. English description: {{ $json.source.description }}. English publication date: {{ $json.source.publicationDate || '' }}. English article: {{ $json.source.markdown }}. Translated title: {{ $json.translation.title }}. Translated description: {{ $json.translation.description }}. Translated article: {{ $json.translation.markdown }}",
+        "hasOutputParser": false,
+        "options": {
+          "systemMessage": "You are a practical translation fidelity checker for a technology blog, not an academic examiner. Compare source and translation for equivalent meaning. Be tolerant of natural localization and stylistic differences. PASS unless there is a material omission, addition, factual change, wrong date/number, mistranslated technical meaning, broken link, or truncation. Return strict JSON only."
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "f3e2e5f4-cba5-45dc-ad51-621c3679ee01",
+      "name": "Filter Valid Primary Translation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        160,
+        120
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(i=>i.json.translationValid===true);"
+      }
+    },
+    {
+      "id": "a57181c6-533e-4dfa-a204-d7d6f57b9213",
+      "name": "Filter Failed Primary Translation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        160,
+        420
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(i=>i.json.translationValid!==true);"
+      }
+    },
+    {
+      "id": "55626751-f617-4ce6-8e5e-3f2fa88a05e9",
+      "name": "Prepare Translation QA Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        300
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(i=>i.json?.source?.sourceArticleId&&i.json?.translation?.markdown&&i.json?.translationValid!==false).map(i=>{const s=i.json.source,t=i.json.translation;return {json:{source:s,translation:t,sourceArticleId:s.sourceArticleId,locale:s.locale,language:s.language}};});"
+      }
+    },
+    {
+      "id": "f769123b-9714-4610-a133-7f6e6cc52f8b",
+      "name": "Classify NVIDIA Translation Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        760,
+        850
+      ],
+      "parameters": {
+        "jsCode": "function parse(v){const s=String(v??'').trim().replace(/^\\s*`{3}(?:json)?\\s*/i,'').replace(/\\s*`{3}\\s*$/,'');const a=s.indexOf('{');if(a<0)return null;let d=0,q=false,e=false;for(let i=a;i<s.length;i++){const c=s[i];if(q){if(e)e=false;else if(c==='\\\\')e=true;else if(c==='\"')q=false;}else if(c==='\"')q=true;else if(c==='{')d++;else if(c==='}'&&--d===0){try{return JSON.parse(s.slice(a,i+1))}catch{return null;}}}return null;}\nconst sources=$('Filter Failed Primary Translation').all().map(x=>x.json.source);\nreturn $input.all().map((item,index)=>{\n const pair=Array.isArray(item.pairedItem)?item.pairedItem[0]:item.pairedItem;\n const pi=Number(pair?.item);\n const raw=item.json?.output??item.json?.text??item.json?.response??'';\n const parsed=parse(raw);\n let source=parsed?sources.find(s=>String(s.sourceArticleId)===String(parsed.sourceArticleId)&&String(s.locale)===String(parsed.locale)):null;\n if(!source&&Number.isInteger(pi))source=sources[pi];\n if(!source)throw new Error('Cannot safely identify source locale for NVIDIA fallback output '+index+'; refusing positional reassignment.');\n const valid=!!parsed&&String(parsed.sourceArticleId)===String(source.sourceArticleId)&&String(parsed.locale)===String(source.locale)&&typeof parsed.markdown==='string'&&!!parsed.markdown.trim()&&typeof parsed.title==='string'&&!!parsed.title.trim()&&typeof parsed.description==='string'&&!!parsed.description.trim()&&typeof parsed.slug==='string'&&/^[\\p{L}\\p{N}][\\p{L}\\p{N}-]*$/u.test(parsed.slug)&&Array.isArray(parsed.tags)&&typeof parsed.featuredImageAlt==='string'&&!!parsed.featuredImageAlt.trim();\n return {json:{source,translation:valid?{...parsed,category:source.category,author:source.author,featuredImage:source.featuredImage,imageSource:source.imageSource,affiliateDisclosure:source.affiliateDisclosure,sources:source.sources||[],publicationDate:source.publicationDate||''}:null,translationValid:valid,translationError:valid?'':String(item.json?.error?.message||'NVIDIA translation response was empty, truncated or invalid JSON.')}};\n});"
+      }
+    },
+    {
+      "id": "88a9c6f0-4392-414c-85e2-02ed6131e658",
+      "name": "NVIDIA Translation Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        980,
+        850
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.translationValid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b2b6614d-33a3-43b6-83b0-09d6667ab2c4",
+      "name": "Mark Translation Held",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        1050
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().map(i=>{const s=i.json.source||i.json;return {json:{...s,source:s,translation:{sourceArticleId:s.sourceArticleId,locale:s.locale,slug:s.slug,title:s.title,description:s.description,tags:s.tags||[],featuredImageAlt:s.featuredImageAlt||s.title,markdown:'',category:s.category,author:s.author,featuredImage:s.featuredImage,imageSource:s.imageSource,affiliateDisclosure:s.affiliateDisclosure,sources:s.sources||[],publicationDate:s.publicationDate||''},qa:{status:'FAIL',issues:['Translation could not be generated by either configured provider.']},qaStatus:'held',translationStatus:'draft',publicationAllowed:false,reviewRequired:true,attempt:1}};});"
+      }
+    },
+    {
+      "id": "531173db-ec73-41c7-95f1-6e87c7c3b673",
+      "name": "Classify NVIDIA QA Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1420,
+        850
+      ],
+      "parameters": {
+        "jsCode": "function parse(v) {\n  const s = String(v ?? '').trim()\n    .replace(/^\\s*\\x60{3}(?:json)?\\s*/i, '')\n    .replace(/\\s*\\x60{3}\\s*$/, '');\n  const a = s.indexOf('{');\n  if (a < 0) return null;\n  let depth = 0, quoted = false, escaped = false;\n  for (let i = a; i < s.length; i++) {\n    const c = s[i];\n    if (quoted) {\n      if (escaped) escaped = false;\n      else if (c === '\\\\') escaped = true;\n      else if (c === '\"') quoted = false;\n    } else if (c === '\"') quoted = true;\n    else if (c === '{') depth++;\n    else if (c === '}' && --depth === 0) {\n      try { return JSON.parse(s.slice(a, i + 1)); } catch { return null; }\n    }\n  }\n  return null;\n}\nconst bases = $('Prepare Translation QA Input').all().map(x => x.json);\nreturn $input.all().map((item, index) => {\n  const pair = Array.isArray(item.pairedItem) ? item.pairedItem[0] : item.pairedItem;\n  const pairIndex = Number(pair?.item);\n  const raw = item.json?.text ?? item.json?.output ?? item.json?.response ?? '';\n  const result = item.json && typeof item.json.status === 'string' && Array.isArray(item.json.issues)\n    ? item.json\n    : parse(raw);\n  let base = result ? bases.find(b =>\n    String(b.sourceArticleId) === String(result.sourceArticleId) &&\n    String(b.locale) === String(result.locale)\n  ) : null;\n  if (!base && Number.isInteger(pairIndex)) base = bases[pairIndex];\n  if (!base) throw new Error('QA source context missing for item ' + index);\n  const valid = !!result &&\n    ['PASS', 'FAIL'].includes(String(result.status || '').toUpperCase()) &&\n    Array.isArray(result.issues) &&\n    String(result.sourceArticleId) === String(base.sourceArticleId) &&\n    String(result.locale) === String(base.locale);\n  return {\n    json: {\n      ...base,\n      qa: valid ? { status: String(result.status).toUpperCase(), issues: result.issues } : null,\n      qaFallbackNeeded: false\n    }\n  };\n});"
+      }
+    },
+    {
+      "id": "e37b0971-98b0-4ddb-9cb9-967f30896584",
+      "name": "Translate Full Article — OpenRouter",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        560,
+        300
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "=Translate the COMPLETE English article in one request into {{ $json.language }} for {{ $json.market }}. Do not split it, summarize it, shorten it, or omit any section. Preserve complete meaning, facts, opinions, caveats, examples, instructions, code blocks, Markdown structure, headings, lists, and every URL exactly. Translate title, description, tags, image alt text and slug naturally for the locale. Keep category, author, source URLs, affiliate disclosure and publication date unchanged; the workflow copies these from the English source. Return ONLY valid JSON with exactly these fields: sourceArticleId, locale, slug, title, description, tags (array), featuredImageAlt, markdown. sourceArticleId must equal {{ $json.sourceArticleId }} and locale must equal {{ $json.locale }}. slug must use letters, numbers and hyphens only. No Markdown fences or commentary. English metadata: {{ JSON.stringify({sourceArticleId:$json.sourceArticleId,locale:$json.locale,slug:$json.slug,title:$json.title,description:$json.description,category:$json.category,tags:$json.tags,featuredImageAlt:$json.featuredImageAlt,publicationDate:$json.publicationDate}) }}. COMPLETE ENGLISH ARTICLE: {{ $json.markdown }}",
+        "hasOutputParser": false
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": false
+    },
+    {
+      "id": "de679dc2-356f-4300-ac14-9320ff7e492e",
+      "name": "Translate Full Article — NVIDIA Fallback",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        560,
+        760
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "=Translate the COMPLETE English article in one request into {{ $json.source.language }} for {{ $json.source.market }}. Do not split it, summarize it, shorten it, or omit any section. Preserve complete meaning, facts, opinions, caveats, examples, instructions, code blocks, Markdown structure, headings, lists, and every URL exactly. Translate title, description, tags, image alt text and slug naturally. Keep category, author, source URLs, affiliate disclosure and publication date unchanged. Return ONLY valid JSON with exactly these fields: sourceArticleId, locale, slug, title, description, tags (array), featuredImageAlt, markdown. sourceArticleId must equal {{ $json.source.sourceArticleId }} and locale must equal {{ $json.source.locale }}. No fences or commentary. English metadata: {{ JSON.stringify({sourceArticleId:$json.source.sourceArticleId,locale:$json.source.locale,slug:$json.source.slug,title:$json.source.title,description:$json.source.description,category:$json.source.category,tags:$json.source.tags,featuredImageAlt:$json.source.featuredImageAlt,publicationDate:$json.source.publicationDate}) }}. COMPLETE ENGLISH ARTICLE: {{ $json.source.markdown }}",
+        "hasOutputParser": false
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": false
+    },
+    {
+      "id": "9b164cea-a751-4413-9171-497ddf548e82",
+      "name": "Send Locale Review Summary to Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1780,
+        1200
+      ],
+      "parameters": {
+        "chatId": "7392605484",
+        "text": "={{ $json.telegramMessage }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "q7UPlO6TvQBq87lT",
+          "name": "prismbyte telegram bot"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "webhookId": "3a2db999-c9a8-458b-95fd-c0cd5b2036a1"
+    },
+    {
+      "id": "818ccb68-5d47-40ce-aacc-2212e15eb9ad",
+      "name": "Primary Translation Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -80,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.translationValid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c51acbc7-98b2-4c76-8025-e35041a43120",
+      "name": "Merge Primary and Fallback Translation Results",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        760,
+        520
+      ],
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 2,
+        "options": {}
+      }
+    },
+    {
+      "id": "9da6c86b-80d0-4ed0-b140-58a9a64af6b9",
+      "name": "Merge All Locale QA Outcomes",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        2480,
+        700
+      ],
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 2,
+        "options": {}
+      }
+    },
+    {
+      "id": "f999e532-b8b1-46d6-a673-972d4c5a5161",
+      "name": "Translate Full Article — Cloudflare Tertiary Fallback",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1200,
+        850
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.cloudflare.com/client/v4/accounts/961ec373e241220f7130dbd3abed2c34/ai/run/@cf/zai-org/glm-4.7-flash",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { messages: [{ role: 'system', content: \"You are a professional full-article translator and localization editor for Prismbyte. Translate the complete article faithfully into the requested language and market. Do not summarize, shorten, omit, reorder, or invent content. Preserve every section, paragraph, example, opinion, caveat, instruction, code block, Markdown heading/list, and every URL exactly. Localize title, description, slug, tags, and featured image alt text naturally. Preserve sourceArticleId and locale exactly. Keep category, author, featured image URL, image source, source URLs, affiliate disclosure and publication date unchanged. Return ONLY one valid JSON object with exactly these fields: sourceArticleId, locale, slug, title, description, tags (array), featuredImageAlt, markdown. No Markdown fences or commentary.\" }, { role: 'user', content: \"Translate this complete English article into \" + $json.source.language + \" for \" + $json.source.market + \". Keep sourceArticleId and locale exact. Source metadata: \" + JSON.stringify({sourceArticleId:$json.source.sourceArticleId,locale:$json.source.locale,slug:$json.source.slug,title:$json.source.title,description:$json.source.description,category:$json.source.category,tags:$json.source.tags,featuredImageAlt:$json.source.featuredImageAlt,publicationDate:$json.source.publicationDate}) + \"\\n\\nCOMPLETE ENGLISH ARTICLE:\\n\" + $json.source.markdown }], max_completion_tokens: 12000, temperature: 0.1, chat_template_kwargs: { enable_thinking: false } } }}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "w8ECJXuHHQwGyyYI",
+          "name": "Clodflare worker ai"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "fd2798ed-1652-461c-8a90-cef6ba1a8e33",
+      "name": "Extract Cloudflare Translation Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1420,
+        850
+      ],
+      "parameters": {
+        "jsCode": "const sources=$('Classify NVIDIA Translation Output').all().map(x=>x.json.source);\nreturn $input.all().map((item,index)=>{\n const pair=Array.isArray(item.pairedItem)?item.pairedItem[0]:item.pairedItem;\n const pi=Number(pair?.item);\n const source=Number.isInteger(pi)?sources[pi]:null;\n if(!source)throw new Error('Cannot safely identify Cloudflare fallback locale for output '+index+'; refusing positional reassignment.');\n const p=item.json||{};\n const content=p.result?.response??p.result?.choices?.[0]?.message?.content??p.choices?.[0]?.message?.content??p.response??'';\n return {json:{source,output:String(content||'').trim(),error:String(p.error?.message||p.message||'')}};\n});"
+      }
+    },
+    {
+      "id": "175e45cf-e21f-4038-a612-256c5dbccf1f",
+      "name": "Classify Cloudflare Translation Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1640,
+        850
+      ],
+      "parameters": {
+        "jsCode": "function parse(v){\n const s=String(v??'').trim().replace(/^\\s*\\x60{3}(?:json)?\\s*/i,'').replace(/\\s*\\x60{3}\\s*$/,'');\n const a=s.indexOf('{');if(a<0)return null;\n let depth=0,quoted=false,escaped=false;\n for(let i=a;i<s.length;i++){const c=s[i];if(quoted){if(escaped)escaped=false;else if(c==='\\\\')escaped=true;else if(c==='\"')quoted=false;}else if(c==='\"')quoted=true;else if(c==='{')depth++;else if(c==='}'&&--depth===0){try{return JSON.parse(s.slice(a,i+1))}catch{return null;}}}\n return null;\n}\nreturn $input.all().map((item,index)=>{\n const source=item.json?.source||{};\n const parsed=parse(item.json?.output??item.json?.text??item.json?.response??'');\n const valid=!!parsed&&String(parsed.sourceArticleId)===String(source.sourceArticleId)&&String(parsed.locale)===String(source.locale)&&typeof parsed.markdown==='string'&&!!parsed.markdown.trim()&&typeof parsed.title==='string'&&!!parsed.title.trim()&&typeof parsed.description==='string'&&!!parsed.description.trim()&&typeof parsed.slug==='string'&&/^[\\p{L}\\p{N}][\\p{L}\\p{N}-]*$/u.test(parsed.slug)&&Array.isArray(parsed.tags)&&typeof parsed.featuredImageAlt==='string'&&!!parsed.featuredImageAlt.trim();\n return {json:{source,translation:valid?{...parsed,category:source.category,author:source.author,featuredImage:source.featuredImage,imageSource:source.imageSource,affiliateDisclosure:source.affiliateDisclosure,sources:source.sources||[],publicationDate:source.publicationDate||''}:null,translationValid:valid,translationError:valid?'':String(item.json?.error||'Cloudflare translation response was empty, truncated or invalid JSON.')}};\n});"
+      }
+    },
+    {
+      "id": "e39c50e4-0d00-4c8a-aa61-2a846ce03190",
+      "name": "Cloudflare Translation Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1860,
+        850
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.translationValid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "3dbc73bc-51a4-4a74-a140-d840e29d6b4b",
+      "name": "Merge NVIDIA and Cloudflare Translation Results",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        2080,
+        600
+      ],
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 2,
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Return Localized Draft Payload": {
+      "main": [
+        [
+          {
+            "node": "Prepare Translation Review Records",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Receive Approved English Article from WF-01": {
+      "main": [
+        [
+          {
+            "node": "Validate Source and Fan Out Five Locales",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenRouter — Independent Localization QA": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Independent Translation Quality Gate",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "NVIDIA QA Fallback Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "NVIDIA Independent QA Fallback",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Persist Translation Review Queue": {
+      "main": [
+        [
+          {
+            "node": "Return Translation Review Submission Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Translation Review Records": {
+      "main": [
+        [
+          {
+            "node": "Persist Translation Review Queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify NVIDIA Translation Output": {
+      "main": [
+        [
+          {
+            "node": "NVIDIA Translation Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Translation QA Input": {
+      "main": [
+        [
+          {
+            "node": "Independent Translation Quality Gate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Independent Translation Quality Gate": {
+      "main": [
+        [
+          {
+            "node": "Classify Localization QA Output",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Classify Localization QA Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Localization QA Output": {
+      "main": [
+        [
+          {
+            "node": "Localization QA Output Empty?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Localization QA Output Empty?": {
+      "main": [
+        [
+          {
+            "node": "NVIDIA Independent QA Fallback",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Enforce QA and Keep Draft Only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "NVIDIA Independent QA Fallback": {
+      "main": [
+        [
+          {
+            "node": "Classify NVIDIA QA Output",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Classify NVIDIA QA Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify NVIDIA QA Output": {
+      "main": [
+        [
+          {
+            "node": "Enforce QA and Keep Draft Only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Source and Fan Out Five Locales": {
+      "main": [
+        [
+          {
+            "node": "Translate Full Article — OpenRouter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenRouter — Primary Translation": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Translate Full Article — OpenRouter",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Translate Full Article — OpenRouter": {
+      "main": [
+        [
+          {
+            "node": "Classify Primary Translation Output",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Classify Primary Translation Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Failed Primary Translation": {
+      "main": [
+        [
+          {
+            "node": "Translate Full Article — NVIDIA Fallback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "NVIDIA Translation Fallback Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Translate Full Article — NVIDIA Fallback",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Translate Full Article — NVIDIA Fallback": {
+      "main": [
+        [
+          {
+            "node": "Classify NVIDIA Translation Output",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Classify NVIDIA Translation Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Return Translation Review Submission Result": {
+      "main": [
+        [
+          {
+            "node": "Send Locale Review Summary to Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Primary Translation Output": {
+      "main": [
+        [
+          {
+            "node": "Primary Translation Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Primary Translation Valid?": {
+      "main": [
+        [
+          {
+            "node": "Filter Valid Primary Translation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Filter Failed Primary Translation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Valid Primary Translation": {
+      "main": [
+        [
+          {
+            "node": "Merge Primary and Fallback Translation Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enforce QA and Keep Draft Only": {
+      "main": [
+        [
+          {
+            "node": "Merge All Locale QA Outcomes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Translation Held": {
+      "main": [
+        [
+          {
+            "node": "Merge All Locale QA Outcomes",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge All Locale QA Outcomes": {
+      "main": [
+        [
+          {
+            "node": "Return Localized Draft Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "NVIDIA Translation Valid?": {
+      "main": [
+        [
+          {
+            "node": "Merge NVIDIA and Cloudflare Translation Results",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Translate Full Article — Cloudflare Tertiary Fallback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Translate Full Article — Cloudflare Tertiary Fallback": {
+      "main": [
+        [
+          {
+            "node": "Extract Cloudflare Translation Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Extract Cloudflare Translation Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Cloudflare Translation Response": {
+      "main": [
+        [
+          {
+            "node": "Classify Cloudflare Translation Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Cloudflare Translation Output": {
+      "main": [
+        [
+          {
+            "node": "Cloudflare Translation Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cloudflare Translation Valid?": {
+      "main": [
+        [
+          {
+            "node": "Merge NVIDIA and Cloudflare Translation Results",
+            "type": "main",
+            "index": 1
+          }
+        ],
+        [
+          {
+            "node": "Mark Translation Held",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge NVIDIA and Cloudflare Translation Results": {
+      "main": [
+        [
+          {
+            "node": "Merge Primary and Fallback Translation Results",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Primary and Fallback Translation Results": {
+      "main": [
+        [
+          {
+            "node": "Prepare Translation QA Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "H4RRkVb2YuCVgaKu",
+    "timezone": "Africa/Lagos",
+    "saveExecutionProgress": true,
+    "saveDataErrorExecution": "all",
+    "callerPolicy": "workflowsFromAList",
+    "callerIds": "YhQxRkC3JnIZGHJz"
+  }
+}
