@@ -1,0 +1,85 @@
+{
+  "name": "Buffer TUS Auth Probe",
+  "nodes": [
+    {
+      "id": "c52912a7-7cdb-489d-8cff-9e46d994bf86",
+      "name": "Run Buffer TUS Auth Probe",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "f24ed7dd-fc67-48f4-bb04-33a1f877533b",
+      "name": "Buffer TUS Creation Probe",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://uploads.buffer.com/uploads",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Tus-Resumable",
+              "value": "1.0.0"
+            },
+            {
+              "name": "Upload-Length",
+              "value": "1"
+            },
+            {
+              "name": "Upload-Metadata",
+              "value": "filename ZmlsZW5hbWUgYnVmZmVyLXR1cy1hdXRoLXByb2JlLm1wNA==,organizationId b3JnYW5pemF0aW9uSWQgNmFmNzYxN2Y5NGQxZmJkOGE2NWM5Zjhj"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/offset+octet-stream"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "QhQSGRVfaRCEziYJ",
+          "name": "Buffer API"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Run Buffer TUS Auth Probe": {
+      "main": [
+        [
+          {
+            "node": "Buffer TUS Creation Probe",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  }
+}
