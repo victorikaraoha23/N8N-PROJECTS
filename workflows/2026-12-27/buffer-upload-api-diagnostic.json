@@ -1,0 +1,81 @@
+{
+  "name": "Buffer Upload API Diagnostic",
+  "nodes": [
+    {
+      "id": "d3c976d9-d6a9-4480-b079-9cc409425ea7",
+      "name": "Start Buffer Upload Test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "d4de7c83-b5c9-4f70-9a1c-c965c29a20da",
+      "name": "POST Buffer Upload URL",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.buffer.com",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": {
+          "query": "query { account { organizations { id name } } }"
+        },
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "QhQSGRVfaRCEziYJ",
+          "name": "Buffer API"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Start Buffer Upload Test": {
+      "main": [
+        [
+          {
+            "node": "POST Buffer Upload URL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  }
+}
