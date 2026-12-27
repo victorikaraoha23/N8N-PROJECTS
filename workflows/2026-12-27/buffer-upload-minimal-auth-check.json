@@ -1,0 +1,79 @@
+{
+  "name": "Buffer Upload Minimal Auth Check",
+  "nodes": [
+    {
+      "id": "0ae5e6fd-195c-44db-9223-f274ecf81d52",
+      "name": "Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "663e4039-04c2-4b53-886f-aaefe58e3c03",
+      "name": "Buffer URL Upload Minimal",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://uploads.buffer.com/uploads/url",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": false,
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": {
+          "url": "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
+          "metadata": {
+            "filename": "n8n-buffer-auth-check.mp4",
+            "organizationId": "6af7617f94d1fbd8a65c9f8c"
+          }
+        },
+        "options": {
+          "timeout": 120000,
+          "redirect": {
+            "followRedirects": false
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "QhQSGRVfaRCEziYJ",
+          "name": "Buffer API"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Buffer URL Upload Minimal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  }
+}
