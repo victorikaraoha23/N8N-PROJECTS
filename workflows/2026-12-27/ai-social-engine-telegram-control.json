@@ -1,0 +1,1524 @@
+{
+  "name": "AI Social Engine — Telegram Control",
+  "nodes": [
+    {
+      "id": "d9effe30-252c-4e9b-9f45-7ae755d0d24c",
+      "name": "Receive Telegram Messages",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.5,
+      "position": [
+        260,
+        300
+      ],
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {
+          "chatIds": "7392605484",
+          "userIds": "7392605484"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "C5JoAfPySvWPeFQK",
+          "name": "AI Social Engine Telegram"
+        }
+      },
+      "webhookId": "62ab6418-daf6-4d76-bf9c-dd01d4278302"
+    },
+    {
+      "id": "97eb582c-2f30-4b4b-880a-77f76b59830b",
+      "name": "Normalize Telegram Command",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        160
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const m=$json.message||{};const userId=String(m.from?.id||'');const chatId=String(m.chat?.id||'');const text=String(m.text||'').trim();const parts=text.split(/\\s+/);const command=String(parts[0]||'').split('@')[0].toLowerCase();let action='help';let reviewId='';let revisionNotes='';if(command==='/pending')action='pending';else if(command==='/approve')action='approve';else if(command==='/reject')action='reject';else if(command==='/shortapprove'){action='shortapprove';reviewId=String(parts[1]||'');}else if(command==='/shortreject'){action='shortreject';reviewId=String(parts[1]||'');}else if(command==='/shortrevise'){action='shortrevise';reviewId=String(parts[1]||'');revisionNotes=parts.slice(2).join(' ');}if(userId!=='7392605484'||chatId!=='7392605484')action='unauthorized';return [{json:{action,chat_id:chatId,user_id:userId,raw_text:text,review_id:reviewId,revision_notes:revisionNotes}}];"
+      }
+    },
+    {
+      "id": "ae1b609b-77ff-470b-997f-5118c714494c",
+      "name": "Is Pending Command?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        448,
+        160
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.action }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "pending"
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "836b77df-c662-4a84-97a4-5c0a7329514f",
+      "name": "Get Pending Draft Variants",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        672,
+        48
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "getAll",
+        "tableId": "content_posts",
+        "returnAll": false,
+        "limit": 1,
+        "orderBy": "created_at.desc",
+        "filterType": "manual",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "awaiting_approval"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "a8c88837-ba2d-4a31-a0ac-bf09fbaced06",
+      "name": "Format Pending Draft List",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        48
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const post=$('Get Pending Draft Variants').first()?.json||{};\nconst variants=$('Get Central Post for Variant').all().map(x=>x.json).filter(v=>v&&v.id);\nconst idea=$('Get Content Idea for Post').first()?.json||{};\nif(!post.id)return [{json:{chat_id:'7392605484',text:'There is no post awaiting approval right now.'}}];\nconst linkedin=variants.find(v=>v.platform==='linkedin');\nconst x=variants.find(v=>v.platform==='x');\nconst deadline=post.approval_deadline_at?new Date(post.approval_deadline_at).toLocaleString('en-NG',{timeZone:'Africa/Lagos'}):'not set';\nconst sources=(Array.isArray(idea.source_refs)?idea.source_refs:[]).map(r=>typeof r==='string'?r:(r.title||'')).filter(Boolean);\nconst text='DAILY POST — awaiting approval\\n\\nLINKEDIN\\n'+String(linkedin?.body||'Not available')+'\\n\\nX\\n'+String(x?.body||'Not available')+'\\n\\nApproval deadline (Lagos time): '+deadline+'\\n\\nReply with /approve to approve both versions, or /reject to reject both. If no decision is made within 6 hours, the post is automatically approved. X remains on funding hold until enabled.';\nreturn [{json:{chat_id:'7392605484',text}}];"
+      }
+    },
+    {
+      "id": "7b3e8d4d-4413-4fa0-bc88-cbeb217ce597",
+      "name": "Send Pending Draft List",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1120,
+        48
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "C5JoAfPySvWPeFQK",
+          "name": "AI Social Engine Telegram"
+        }
+      },
+      "webhookId": "ce8f0132-39ed-4338-915a-cc57c2b3e3d6"
+    },
+    {
+      "id": "4a2e2822-f403-4d8b-9b9d-91d87a5b87f9",
+      "name": "Has Variant Decision ID?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        672,
+        272
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ ['approve','reject','shortapprove','shortreject','shortrevise'].includes($json.action) }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "59cd5c32-e20c-4007-b9c9-e25e00bcd0a8",
+      "name": "Get Target Pending Variant",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        896,
+        272
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "getAll",
+        "tableId": "content_posts",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "awaiting_approval"
+            },
+            {
+              "keyName": "approval_decision",
+              "condition": "eq",
+              "keyValue": "pending"
+            }
+          ]
+        },
+        "returnAll": false,
+        "limit": 1,
+        "orderBy": "created_at.desc",
+        "filterType": "manual",
+        "matchType": "allFilters"
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "dfec6e97-e760-4457-ba35-abdb87239b31",
+      "name": "Target Variant Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1120,
+        272
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.id }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "642a70b4-73e8-48dc-9049-d6e368f2d6e5",
+      "name": "Is Approve Command?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1344,
+        272
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Normalize Telegram Command').first().json.action }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "approve"
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "44fca0f7-a1ee-40cf-9ccc-ce34fdb83b61",
+      "name": "Mark Variant Approved",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1568,
+        160
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "tableId": "post_variants",
+        "filterType": "manual",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "post_id",
+              "condition": "eq",
+              "keyValue": "={{ $('Get Target Pending Variant').first().json.id }}"
+            },
+            {
+              "keyName": "approval_status",
+              "condition": "eq",
+              "keyValue": "pending"
+            }
+          ]
+        },
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "approval_status",
+              "fieldValue": "approved"
+            },
+            {
+              "fieldId": "approved_at",
+              "fieldValue": "={{ $now.toISO() }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "aa92c1b0-4a69-4f82-bf0e-9262276b0e6d",
+      "name": "Mark Variant Rejected",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1568,
+        384
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "tableId": "post_variants",
+        "filterType": "manual",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "post_id",
+              "condition": "eq",
+              "keyValue": "={{ $('Get Target Pending Variant').first().json.id }}"
+            },
+            {
+              "keyName": "approval_status",
+              "condition": "eq",
+              "keyValue": "pending"
+            }
+          ]
+        },
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "approval_status",
+              "fieldValue": "rejected"
+            },
+            {
+              "fieldId": "rejection_reason",
+              "fieldValue": "Rejected by owner via Telegram"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "725ec01a-1cba-4c77-a16f-20fd563e93f2",
+      "name": "Send Decision Confirmation",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1792,
+        272
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Normalize Telegram Command').first().json.chat_id }}",
+        "text": "={{ 'Rejected the complete daily post. Neither platform version will be published.' }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "C5JoAfPySvWPeFQK",
+          "name": "AI Social Engine Telegram"
+        }
+      },
+      "webhookId": "395954d6-7b0e-4866-9d45-13cf65961f8a"
+    },
+    {
+      "id": "2a9c21d8-a12f-4157-a6d3-9a27b3fe9f9f",
+      "name": "Send Variant Not Pending",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1344,
+        496
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Normalize Telegram Command').first().json.chat_id }}",
+        "text": "There is no post awaiting approval right now. Use /pending to check.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "C5JoAfPySvWPeFQK",
+          "name": "AI Social Engine Telegram"
+        }
+      },
+      "webhookId": "117c60a5-be54-4063-aaab-579a84499e68"
+    },
+    {
+      "id": "77369a46-3be2-4afd-88bd-0a9b3134e08d",
+      "name": "Send Telegram Help",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        896,
+        496
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Normalize Telegram Command').first().json.chat_id }}",
+        "text": "AI Social Engine:\\n/pending — show the current daily post\\n/approve — approve both LinkedIn and X versions\\n/reject — reject both versions\\n\\nShortform video reviews:\\n/shortapprove <review_id> — approve the exact video version and its proposed timestamp\\n/shortreject <review_id> — reject the video version\\n/shortrevise <review_id> <notes> — request changes\\n\\nNo shortform video is published automatically by approval alone.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "C5JoAfPySvWPeFQK",
+          "name": "AI Social Engine Telegram"
+        }
+      },
+      "webhookId": "754df262-5f1e-4a07-adbb-dba38699d58d"
+    },
+    {
+      "id": "17b3e3bd-ed96-4c50-8e9e-8477aaef738f",
+      "name": "Send Approval Confirmation",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2240,
+        160
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Normalize Telegram Command').first().json.chat_id }}",
+        "text": "={{ 'Approved the complete daily post for LinkedIn and X. It is now in the publishing queue. X will remain on hold until funding is enabled.' }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "C5JoAfPySvWPeFQK",
+          "name": "AI Social Engine Telegram"
+        }
+      },
+      "webhookId": "542f8f01-5028-416d-aa5e-4a394fee3936"
+    },
+    {
+      "id": "3915af90-4174-4186-8f48-4ff6c65003c0",
+      "name": "Has Pending Drafts?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        896,
+        48
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.id }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "5d93b5c4-07cc-4027-ac48-6254a2db5be8",
+      "name": "Get Central Post for Variant",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        -32
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "getAll",
+        "tableId": "post_variants",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "post_id",
+              "condition": "eq",
+              "keyValue": "={{ $('Get Pending Draft Variants').first().json.id }}"
+            },
+            {
+              "keyName": "approval_status",
+              "condition": "eq",
+              "keyValue": "pending"
+            }
+          ]
+        },
+        "returnAll": true,
+        "filterType": "manual",
+        "matchType": "allFilters"
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "881837fb-1bf2-4864-9c90-3cc83a07b5ca",
+      "name": "Get Content Idea for Post",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1344,
+        -32
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "tableId": "content_ideas",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "keyValue": "={{ $('Get Pending Draft Variants').first().json.idea_id }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "25422024-2ca4-4cd6-9ebe-fef37de423fa",
+      "name": "Format Empty Pending List",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        160
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "return [{json:{chat_id:String($('Normalize Telegram Command').first().json.chat_id),text:'There are no pending drafts right now.'}}];"
+      }
+    },
+    {
+      "id": "93de5db9-b236-499d-97f8-4d26e1779860",
+      "name": "Mark Post Approved",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1744,
+        560
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "tableId": "content_posts",
+        "filterType": "manual",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $('Get Target Pending Variant').first().json.id }}"
+            },
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "awaiting_approval"
+            }
+          ]
+        },
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "status",
+              "fieldValue": "approved"
+            },
+            {
+              "fieldId": "approval_decision",
+              "fieldValue": "approved"
+            },
+            {
+              "fieldId": "approval_decided_at",
+              "fieldValue": "={{ $now.toISO() }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "ef737c58-639e-4e7b-800c-40bee609a79e",
+      "name": "Mark Post Rejected",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1744,
+        720
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "tableId": "content_posts",
+        "filterType": "manual",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $('Get Target Pending Variant').first().json.id }}"
+            },
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "awaiting_approval"
+            }
+          ]
+        },
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "status",
+              "fieldValue": "rejected"
+            },
+            {
+              "fieldId": "approval_decision",
+              "fieldValue": "rejected"
+            },
+            {
+              "fieldId": "approval_decided_at",
+              "fieldValue": "={{ $now.toISO() }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    },
+    {
+      "id": "5540d19b-ddc5-4995-8f9b-3bf8563f0a9c",
+      "name": "Is Shortform Review Command?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        896,
+        600
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ ['shortapprove','shortreject','shortrevise'].includes($json.action) }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "0bc0a040-2cf3-4003-8c42-10d303455da9",
+      "name": "Get Shortform Review Record",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        896,
+        760
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "CAH9NeO3Uw8OvC7n"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "review_id",
+              "condition": "eq",
+              "keyValue": "={{ $('Normalize Telegram Command').first().json.review_id }}"
+            }
+          ]
+        },
+        "returnAll": false,
+        "limit": 1,
+        "options": {}
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "a0b0e4f1-067b-4bb1-b3b0-06840edecc41",
+      "name": "Validate Shortform Review Decision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        760
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const row=$input.first()?.json||{};const cmd=$('Normalize Telegram Command').first().json;const action=cmd.action;const valid=!!row.review_id&&String(row.review_id)===String(cmd.review_id)&&row.status==='awaiting_approval'&&['shortapprove','shortreject','shortrevise'].includes(action)&&!(action==='shortrevise'&&!String(cmd.revision_notes||'').trim());return [{json:{valid,review_id:cmd.review_id,action,revision_notes:cmd.revision_notes||'',title:row.title||'',scheduled_at:row.scheduled_at||'',video_url:row.video_url||'',status:row.status||''}}];"
+      }
+    },
+    {
+      "id": "d12686c4-c65e-4732-af2f-5420ef59a030",
+      "name": "Shortform Review Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1344,
+        760
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.valid }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "d2d22137-cdd0-491b-a53d-c9d97df604c5",
+      "name": "Is Shortform Approval?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1568,
+        680
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.action }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "shortapprove"
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "1302ce22-7271-4b24-a2bd-86883e46e99c",
+      "name": "Is Shortform Rejection?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1792,
+        840
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Validate Shortform Review Decision').first().json.action }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "shortreject"
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "a44e19ca-2696-427b-b3bb-9c867fd6cff8",
+      "name": "Mark Shortform Video Approved",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1792,
+        560
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "CAH9NeO3Uw8OvC7n"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "review_id",
+              "condition": "eq",
+              "keyValue": "={{ $('Validate Shortform Review Decision').first().json.review_id }}"
+            },
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "awaiting_approval"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "approved",
+            "approved_at": "={{ $now.toISO() }}"
+          },
+          "schema": [
+            {
+              "id": "review_id",
+              "displayName": "review_id",
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "approved_at",
+              "displayName": "approved_at",
+              "type": "string",
+              "canBeUsedToMatch": false
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "7c350cdd-e778-46d3-ac9e-a2f3818ae914",
+      "name": "Mark Shortform Video Rejected",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2016,
+        840
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "CAH9NeO3Uw8OvC7n"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "review_id",
+              "condition": "eq",
+              "keyValue": "={{ $('Validate Shortform Review Decision').first().json.review_id }}"
+            },
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "awaiting_approval"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "rejected",
+            "rejected_at": "={{ $now.toISO() }}"
+          },
+          "schema": [
+            {
+              "id": "review_id",
+              "displayName": "review_id",
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "rejected_at",
+              "displayName": "rejected_at",
+              "type": "string",
+              "canBeUsedToMatch": false
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "9a872678-7063-46ad-9832-22098eb39649",
+      "name": "Mark Shortform Revision Requested",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2240,
+        1040
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "CAH9NeO3Uw8OvC7n"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "review_id",
+              "condition": "eq",
+              "keyValue": "={{ $('Validate Shortform Review Decision').first().json.review_id }}"
+            },
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "awaiting_approval"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "revision_requested",
+            "revision_notes": "={{ $('Validate Shortform Review Decision').first().json.revision_notes }}"
+          },
+          "schema": [
+            {
+              "id": "review_id",
+              "displayName": "review_id",
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "revision_notes",
+              "displayName": "revision_notes",
+              "type": "string",
+              "canBeUsedToMatch": false
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b82e9730-facc-4e28-b2f9-bf773943dd14",
+      "name": "Confirm Shortform Approval",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2016,
+        560
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "7392605484",
+        "text": "={{ 'APPROVED — '+$('Validate Shortform Review Decision').first().json.title+'\\nScheduled publishing time: '+$('Validate Shortform Review Decision').first().json.scheduled_at+' (Africa/Lagos). The video is approved; publishing still requires the scheduled publisher integration.' }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "C5JoAfPySvWPeFQK",
+          "name": "AI Social Engine Telegram"
+        }
+      },
+      "webhookId": "b63c73f8-920a-4aaf-b9f7-985217171483"
+    },
+    {
+      "id": "da9bbdf2-192c-4345-af93-daa2da9b913f",
+      "name": "Confirm Shortform Rejection",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2240,
+        840
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "7392605484",
+        "text": "={{ 'REJECTED — '+$('Validate Shortform Review Decision').first().json.title+'. This video version will not be published.' }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "C5JoAfPySvWPeFQK",
+          "name": "AI Social Engine Telegram"
+        }
+      },
+      "webhookId": "910cf25c-b65b-4c31-b9d0-d07090083088"
+    },
+    {
+      "id": "ae8acdfa-3c7e-4460-9777-e0e2fafbc07c",
+      "name": "Confirm Shortform Revision Request",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2464,
+        1040
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "7392605484",
+        "text": "={{ 'REVISION REQUESTED for '+$('Validate Shortform Review Decision').first().json.title+'\\nNotes: '+$('Validate Shortform Review Decision').first().json.revision_notes+'\\nThe current version remains blocked from publishing.' }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "C5JoAfPySvWPeFQK",
+          "name": "AI Social Engine Telegram"
+        }
+      },
+      "webhookId": "4f36fe3c-860c-49ea-bbbc-747dec3309db"
+    },
+    {
+      "id": "b6783469-ba93-4d33-994e-24f178933a55",
+      "name": "Reply Shortform Decision Blocked",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1568,
+        1040
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "7392605484",
+        "text": "={{ 'Could not apply that decision. Check the review ID, use the exact ID in the video message, and ensure the review is still awaiting approval. For /shortrevise, include revision notes.' }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "C5JoAfPySvWPeFQK",
+          "name": "AI Social Engine Telegram"
+        }
+      },
+      "webhookId": "dd7b0df9-c26c-4833-977d-d3944f9b2ca3"
+    }
+  ],
+  "connections": {
+    "Receive Telegram Messages": {
+      "main": [
+        [
+          {
+            "node": "Normalize Telegram Command",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Telegram Command": {
+      "main": [
+        [
+          {
+            "node": "Is Pending Command?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Pending Command?": {
+      "main": [
+        [
+          {
+            "node": "Get Pending Draft Variants",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Has Variant Decision ID?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Pending Draft List": {
+      "main": [
+        [
+          {
+            "node": "Send Pending Draft List",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Variant Decision ID?": {
+      "main": [
+        [
+          {
+            "node": "Is Shortform Review Command?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Telegram Help",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Target Pending Variant": {
+      "main": [
+        [
+          {
+            "node": "Target Variant Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Target Variant Found?": {
+      "main": [
+        [
+          {
+            "node": "Is Approve Command?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Variant Not Pending",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Pending Draft Variants": {
+      "main": [
+        [
+          {
+            "node": "Has Pending Drafts?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Pending Drafts?": {
+      "main": [
+        [
+          {
+            "node": "Get Central Post for Variant",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Empty Pending List",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Central Post for Variant": {
+      "main": [
+        [
+          {
+            "node": "Get Content Idea for Post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Content Idea for Post": {
+      "main": [
+        [
+          {
+            "node": "Format Pending Draft List",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Empty Pending List": {
+      "main": [
+        [
+          {
+            "node": "Send Pending Draft List",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Post Approved": {
+      "main": [
+        [
+          {
+            "node": "Mark Variant Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Post Rejected": {
+      "main": [
+        [
+          {
+            "node": "Mark Variant Rejected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Variant Approved": {
+      "main": [
+        [
+          {
+            "node": "Send Approval Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Variant Rejected": {
+      "main": [
+        [
+          {
+            "node": "Send Decision Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Approve Command?": {
+      "main": [
+        [
+          {
+            "node": "Mark Post Approved",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Post Rejected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Shortform Review Command?": {
+      "main": [
+        [
+          {
+            "node": "Get Shortform Review Record",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get Target Pending Variant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Shortform Review Record": {
+      "main": [
+        [
+          {
+            "node": "Validate Shortform Review Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Shortform Review Decision": {
+      "main": [
+        [
+          {
+            "node": "Shortform Review Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Shortform Review Valid?": {
+      "main": [
+        [
+          {
+            "node": "Is Shortform Approval?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reply Shortform Decision Blocked",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Shortform Approval?": {
+      "main": [
+        [
+          {
+            "node": "Mark Shortform Video Approved",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Is Shortform Rejection?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Shortform Video Approved": {
+      "main": [
+        [
+          {
+            "node": "Confirm Shortform Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Shortform Rejection?": {
+      "main": [
+        [
+          {
+            "node": "Mark Shortform Video Rejected",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Shortform Revision Requested",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Shortform Video Rejected": {
+      "main": [
+        [
+          {
+            "node": "Confirm Shortform Rejection",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Shortform Revision Requested": {
+      "main": [
+        [
+          {
+            "node": "Confirm Shortform Revision Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  }
+}
