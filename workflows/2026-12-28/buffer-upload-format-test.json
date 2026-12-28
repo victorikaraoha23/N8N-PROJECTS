@@ -1,0 +1,81 @@
+{
+  "name": "Buffer Upload Format Test",
+  "nodes": [
+    {
+      "id": "5513c29a-b27a-428f-80e1-a8ba1207e35b",
+      "name": "Run Buffer URL Upload Test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "ba78096b-4a59-4d71-8361-7059904d4a99",
+      "name": "Buffer URL Upload - metadata.name",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://uploads.buffer.com/uploads/url",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "wait=30"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "{\"url\":\"https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4\",\"metadata\":{\"name\":\"buffer-upload-format-test.mp4\",\"organizationId\":\"6af7617f94d1fbd8a65c9f8c\"}}",
+        "options": {
+          "timeout": 90000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "QhQSGRVfaRCEziYJ",
+          "name": "Buffer API"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Run Buffer URL Upload Test": {
+      "main": [
+        [
+          {
+            "node": "Buffer URL Upload - metadata.name",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  }
+}
