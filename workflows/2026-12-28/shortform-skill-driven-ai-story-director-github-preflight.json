@@ -1,0 +1,639 @@
+{
+  "name": "Shortform — Skill-Driven AI Story Director & GitHub Preflight",
+  "nodes": [
+    {
+      "id": "9fc10472-a6eb-41d2-a260-c5f161cdd32b",
+      "name": "Submit Story Package",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        240,
+        220
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "shortform/story/submit",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {
+          "responseCode": {
+            "values": {
+              "responseCode": 200
+            }
+          },
+          "responseData": "{\"accepted\":true,\"status\":\"QUEUED\"}"
+        }
+      },
+      "webhookId": "4ae84f4d-82d1-4dd7-9dc8-ab2665480616",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "Qb1UnrVyr7WSXNQR",
+          "name": "Header Auth account 2"
+        }
+      }
+    },
+    {
+      "id": "30986817-6ca9-4fdf-8e40-6f9e1804daa1",
+      "name": "Normalize Story Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        360
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const req=$input.first()?.json??{};const body=req.body??req;const suppliedBrief=String(body.prompt??body.story??body.brief??body.topic??'').trim();const brief=suppliedBrief||'Invent an original, high-concept, funny and relatable all-ages short-form story. Choose the premise, characters, setting, dramatic engine, scene structure and ending yourself. Do not ask the operator to supply a story or outline. Avoid generic premises and do not force a runtime or scene count.';if(brief.length>12000)throw new Error('Creative brief exceeds 12,000 characters.');const title=String(body.title??'').trim().slice(0,120)||'Untitled Short';const slug=title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,48)||'short-story';const projectId=(slug+'-'+String($execution.id).replace(/[^a-zA-Z0-9]/g,'').toLowerCase().slice(-12)).slice(0,79);const style=String(body.visual_style??body.style??'Cinematic stylized 2.5D illustration; dimensional expressive characters; layered painterly environments; subtle parallax; cinematic indigo, amber and cyan lighting; vertical 9:16 composition.').slice(0,1000);const modelPrompt='Create one complete story package JSON object for the short-form video production engine.\\n\\nCreative brief: '+brief+'\\n\\nWorking title (you may improve it): '+title+'\\nProject ID (copy exactly): '+projectId+'\\nVisual direction: '+style;return [{json:{projectId,title,brief,visualStyle:style,modelPrompt,autonomousGeneration:!suppliedBrief}}];"
+      }
+    },
+    {
+      "id": "775ba78d-3f3e-4f18-bd55-fbd19137d645",
+      "name": "Parse and Validate Story Package",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2200,
+        360
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const parseModelJson=(value)=>{let s=String(value??'').trim().replace(/^```(?:json)?\\s*/i,'').replace(/\\s*```$/,'');s=s.replace(/\"duration_(\\d+(?:\\.\\d+)?) seconds\"/g,'\"duration_guidance\": \"$1 seconds\"');return JSON.parse(s)};const raw=$input.first()?.json??{};const source=raw.output??raw.text??raw.choices?.[0]?.message?.content??raw.response??raw;let pkg=source;if(typeof source==='string'){let s=source.trim().replace(/^\\x60{3}(?:json)?\\s*/i,'').replace(/\\s*\\x60{3}$/,'');if(!s)throw new Error('AI story generation returned an empty response.');try{pkg=parseModelJson(s)}catch(e){throw new Error('AI returned invalid or truncated JSON: '+e.message)}}if(!pkg||typeof pkg!=='object'||Array.isArray(pkg))throw new Error('AI response is not a JSON object.');\n// The independent critic's scene-specific findings are the editorial gate; do not trust self-assigned scores from the editor model.\nconst originalText=$('NVIDIA Story Writer HTTP').first().json.choices?.[0]?.message?.content??'';let original;try{original=parseModelJson(originalText)}catch(e){throw new Error('EDITOR_GATE_REJECTED: original writer draft unavailable for comparison.')}const critique=$('Validate Independent Critique').first().json.critique;const finalScenes=new Map((pkg.scenes??[]).map(s=>[s.id,s]));for(const issue of critique.issues){const before=(original.scenes??[]).find(s=>s.id===issue.scene_id);const after=finalScenes.get(issue.scene_id);if(!before)throw new Error('EDITOR_GATE_REJECTED: critic target missing from original draft: '+issue.scene_id);if(!after)continue;const oldText=String(before.narration??'').trim()+' '+String(before.visual??'').trim();const newText=String(after.narration??'').trim()+' '+String(after.visual??'').trim();if(oldText===newText)throw new Error('EDITOR_GATE_REJECTED: critic finding not materially addressed in scene '+issue.scene_id+'.')}delete pkg.editor_review;\nconst sentenceOwners=new Map();\nfor(const scene of (pkg.scenes??[])){const sentences=String(scene.narration??'').match(/[^.!?]+[.!?]+|[^.!?]+$/g)??[];for(const sentence of sentences){const normalized=sentence.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();if(normalized.length<18)continue;const previous=sentenceOwners.get(normalized);if(previous)throw new Error('EDITOR_GATE_REJECTED: repeated narration sentence in '+previous+' and '+scene.id+'.');sentenceOwners.set(normalized,scene.id);}}\nconst intake=$('Normalize Story Request').first().json;const skillPackRef=$('Build Story Director Context').first().json.skillPackRef;if(!skillPackRef)throw new Error('Missing skill-pack version metadata.');pkg.schema_version=pkg.schema_version??pkg.schemaVersion??'1.0.0';pkg.project_id=intake.projectId;pkg.title=String(pkg.title??intake.title).trim();if(typeof pkg.narration==='string')pkg.narration={text:pkg.narration};if(!pkg.narration||typeof pkg.narration!=='object')pkg.narration={text:''};if(!Array.isArray(pkg.scenes)||pkg.scenes.length<1)throw new Error('Story package must contain at least one scene.');if(pkg.format===undefined)pkg.format={aspect_ratio:'9:16'};else if(typeof pkg.format==='string')pkg.format={description:pkg.format,aspect_ratio:'9:16'};else if(!pkg.format||typeof pkg.format!=='object'||Array.isArray(pkg.format))throw new Error('Story package format must be an object or string description.');else if(!pkg.format.aspect_ratio)pkg.format.aspect_ratio='9:16';if(typeof pkg.audio==='string')pkg.audio={description:pkg.audio};else if(pkg.audio!==undefined&&(!pkg.audio||typeof pkg.audio!=='object'||Array.isArray(pkg.audio)))throw new Error('Story package audio must be an object or string description.');const characterMap=new Map();if(pkg.characters!==undefined&&!Array.isArray(pkg.characters))throw new Error('Top-level characters must be an array.');for(const c of (pkg.characters??[])){if(!c||typeof c!=='object'||Array.isArray(c))throw new Error('Top-level character records must be objects.');const id=String(c.id??'').trim();const description=String(c.description??'').trim();if(!id||!description)throw new Error('Top-level characters require non-empty id and description.');const normalized={...c,id,name:String(c.name??id.replace(/-/g,' ').replace(/\\b\\w/g,x=>x.toUpperCase())).trim(),description};if(normalized.reference_image==null)delete normalized.reference_image;characterMap.set(id,normalized);}const ids=new Set();for(let i=0;i<pkg.scenes.length;i++){const s=pkg.scenes[i];if(!s||typeof s!=='object'||Array.isArray(s))throw new Error('Scene '+i+' must be an object.');if(typeof s.id!=='string'||!s.id.trim())s.id='scene-'+(i+1);if(!/^[a-z0-9][a-z0-9-]{1,79}$/.test(s.id)||ids.has(s.id))throw new Error('Scene IDs must be unique lowercase kebab-case: '+s.id);ids.add(s.id);if(typeof s.narration!=='string'||!s.narration.trim())throw new Error('Scene '+s.id+' has no narration.');if(typeof s.visual!=='string'||!s.visual.trim())throw new Error('Scene '+s.id+' has no visual direction.');if(s.characters!==undefined){if(!Array.isArray(s.characters))throw new Error('Scene '+s.id+' characters must be an array.');const refs=[];for(const ref of s.characters){if(typeof ref==='string'&&ref.trim()){refs.push(ref.trim());continue;}if(ref&&typeof ref==='object'&&!Array.isArray(ref)){const characterId=String(ref.id??'').trim();const description=String(ref.description??'').trim();if(!/^[a-z0-9][a-z0-9-]{1,79}$/.test(characterId)||!description)throw new Error('Scene '+s.id+' has an invalid character record.');const existing=characterMap.get(characterId);if(!existing){const normalized={...ref,id:characterId,name:String(ref.name??characterId.replace(/-/g,' ').replace(/\\b\\w/g,x=>x.toUpperCase())).trim(),description};if(normalized.reference_image==null)delete normalized.reference_image;characterMap.set(characterId,normalized);}else if(!existing.description&&description)existing.description=description;refs.push(characterId);continue;}throw new Error('Scene '+s.id+' characters must contain character IDs or character records.');}s.characters=[...new Set(refs)];}}if(characterMap.size)pkg.characters=[...characterMap.values()];const expected=pkg.scenes.map(s=>s.narration.trim()).join(' ').replace(/\\s+/g,' ').trim();pkg.narration.text=expected;if(pkg.schema_version!=='1.0.0')throw new Error('Unsupported story package schema_version.');if(!/^[a-z0-9][a-z0-9-]{1,79}$/.test(pkg.project_id))throw new Error('Invalid project_id.');pkg.visual_style=pkg.visual_style??intake.visualStyle;pkg.agent_metadata={name:'shortform-story-director',skill_pack_sha:skillPackRef};const content=JSON.stringify(pkg,null,2)+'\\n';const repoPath='stories/submissions/'+pkg.project_id+'.json';return [{json:{projectId:pkg.project_id,title:pkg.title,sceneCount:pkg.scenes.length,repoPath,contentBase64:Buffer.from(content,'utf8').toString('base64'),storyPackage:pkg}}];",
+        "parameters": {
+          "jsCode": "const raw=$input.first()?.json??{};const source=raw.output??raw.text??raw.choices?.[0]?.message?.content??raw.response??raw;let pkg=source;if(typeof source==='string'){let s=source.trim().replace(/^\\x60{3}(?:json)?\\s*/i,'').replace(/\\s*\\x60{3}$/,'');if(!s)throw new Error('AI story generation returned an empty response.');try{pkg=JSON.parse(s)}catch(e){throw new Error('AI returned invalid or truncated JSON: '+e.message)}}if(!pkg||typeof pkg!=='object'||Array.isArray(pkg))throw new Error('AI response is not a JSON object.');\n// Editorial quality is enforced by the independent critic's scene-specific findings and material-change checks below. Do not trust self-assigned scores from the editor model.\nconst originalText=$('NVIDIA Story Writer HTTP').first().json.choices?.[0]?.message?.content??'';let original;try{original=JSON.parse(String(originalText).trim().replace(/^\\\\x60{3}(?:json)?\\\\s*/i,'').replace(/\\\\s*\\\\x60{3}$/,''))}catch(e){throw new Error('EDITOR_GATE_REJECTED: original writer draft unavailable for comparison.')}const critique=$('Validate Independent Critique').first().json.critique;const finalScenes=new Map((pkg.scenes??[]).map(s=>[s.id,s]));for(const issue of critique.issues){const before=(original.scenes??[]).find(s=>s.id===issue.scene_id);const after=finalScenes.get(issue.scene_id);if(!before)throw new Error('EDITOR_GATE_REJECTED: critic target missing from original draft: '+issue.scene_id);if(!after)continue;const oldText=String(before.narration??'').trim()+' '+String(before.visual??'').trim();const newText=String(after.narration??'').trim()+' '+String(after.visual??'').trim();if(oldText===newText)throw new Error('EDITOR_GATE_REJECTED: critic finding not materially addressed in scene '+issue.scene_id+'.')}delete pkg.editor_review;\nconst sentenceOwners=new Map();\nfor(const scene of (pkg.scenes??[])){const sentences=String(scene.narration??'').match(/[^.!?]+[.!?]+|[^.!?]+$/g)??[];for(const sentence of sentences){const normalized=sentence.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();if(normalized.length<18)continue;const previous=sentenceOwners.get(normalized);if(previous)throw new Error('EDITOR_GATE_REJECTED: repeated narration sentence in '+previous+' and '+scene.id+'.');sentenceOwners.set(normalized,scene.id);}}\nconst intake=$('Normalize Story Request').first().json;const skillPackRef=$('Build Story Director Context').first().json.skillPackRef;if(!skillPackRef)throw new Error('Missing skill-pack version metadata.');pkg.schema_version=pkg.schema_version??pkg.schemaVersion??'1.0.0';pkg.project_id=intake.projectId;pkg.title=String(pkg.title??intake.title).trim();if(typeof pkg.narration==='string')pkg.narration={text:pkg.narration};if(!pkg.narration||typeof pkg.narration!=='object')pkg.narration={text:''};if(!Array.isArray(pkg.scenes)||pkg.scenes.length<1)throw new Error('Story package must contain at least one scene.');if(pkg.format===undefined)pkg.format={aspect_ratio:'9:16'};else if(typeof pkg.format==='string')pkg.format={description:pkg.format,aspect_ratio:'9:16'};else if(!pkg.format||typeof pkg.format!=='object'||Array.isArray(pkg.format))throw new Error('Story package format must be an object or string description.');else if(!pkg.format.aspect_ratio)pkg.format.aspect_ratio='9:16';if(typeof pkg.audio==='string')pkg.audio={description:pkg.audio};else if(pkg.audio!==undefined&&(!pkg.audio||typeof pkg.audio!=='object'||Array.isArray(pkg.audio)))throw new Error('Story package audio must be an object or string description.');const characterMap=new Map();if(pkg.characters!==undefined&&!Array.isArray(pkg.characters))throw new Error('Top-level characters must be an array.');for(const c of (pkg.characters??[])){if(!c||typeof c!=='object'||Array.isArray(c))throw new Error('Top-level character records must be objects.');const id=String(c.id??'').trim();const description=String(c.description??'').trim();if(!id||!description)throw new Error('Top-level characters require non-empty id and description.');const normalized={...c,id,name:String(c.name??id.replace(/-/g,' ').replace(/\\b\\w/g,x=>x.toUpperCase())).trim(),description};if(normalized.reference_image==null)delete normalized.reference_image;characterMap.set(id,normalized);}const ids=new Set();for(let i=0;i<pkg.scenes.length;i++){const s=pkg.scenes[i];if(!s||typeof s!=='object'||Array.isArray(s))throw new Error('Scene '+i+' must be an object.');if(typeof s.id!=='string'||!s.id.trim())s.id='scene-'+(i+1);if(!/^[a-z0-9][a-z0-9-]{1,79}$/.test(s.id)||ids.has(s.id))throw new Error('Scene IDs must be unique lowercase kebab-case: '+s.id);ids.add(s.id);if(typeof s.narration!=='string'||!s.narration.trim())throw new Error('Scene '+s.id+' has no narration.');if(typeof s.visual!=='string'||!s.visual.trim())throw new Error('Scene '+s.id+' has no visual direction.');if(s.characters!==undefined){if(!Array.isArray(s.characters))throw new Error('Scene '+s.id+' characters must be an array.');const refs=[];for(const ref of s.characters){if(typeof ref==='string'&&ref.trim()){refs.push(ref.trim());continue;}if(ref&&typeof ref==='object'&&!Array.isArray(ref)){const characterId=String(ref.id??'').trim();const description=String(ref.description??'').trim();if(!/^[a-z0-9][a-z0-9-]{1,79}$/.test(characterId)||!description)throw new Error('Scene '+s.id+' has an invalid character record.');const existing=characterMap.get(characterId);if(!existing){const normalized={...ref,id:characterId,name:String(ref.name??characterId.replace(/-/g,' ').replace(/\\b\\w/g,x=>x.toUpperCase())).trim(),description};if(normalized.reference_image==null)delete normalized.reference_image;characterMap.set(characterId,normalized);}else if(!existing.description&&description)existing.description=description;refs.push(characterId);continue;}throw new Error('Scene '+s.id+' characters must contain character IDs or character records.');}s.characters=[...new Set(refs)];}}if(characterMap.size)pkg.characters=[...characterMap.values()];const expected=pkg.scenes.map(s=>s.narration.trim()).join(' ').replace(/\\s+/g,' ').trim();pkg.narration.text=expected;if(pkg.schema_version!=='1.0.0')throw new Error('Unsupported story package schema_version.');if(!/^[a-z0-9][a-z0-9-]{1,79}$/.test(pkg.project_id))throw new Error('Invalid project_id.');pkg.visual_style=pkg.visual_style??intake.visualStyle;pkg.agent_metadata={name:'shortform-story-director',skill_pack_sha:skillPackRef};const content=JSON.stringify(pkg,null,2)+'\\n';const repoPath='stories/submissions/'+pkg.project_id+'.json';return [{json:{projectId:pkg.project_id,title:pkg.title,sceneCount:pkg.scenes.length,repoPath,contentBase64:Buffer.from(content,'utf8').toString('base64'),storyPackage:pkg}}];"
+        }
+      }
+    },
+    {
+      "id": "cc49d50d-c479-476f-8ff4-be5a9161fa7a",
+      "name": "Commit Story Package to GitHub",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        2160,
+        360
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ \"https://api.github.com/repos/victorikaraoha23/shortform-content-pipeline/contents/\" + $json.repoPath }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { message: \"Add AI-generated story package \" + $(\"Parse and Validate Story Package\").first().json.projectId, content: $(\"Parse and Validate Story Package\").first().json.contentBase64, branch: \"main\" } }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "githubApi": {
+          "id": "n7jUeXRd8ZbdEArn",
+          "name": "GitHub account"
+        }
+      }
+    },
+    {
+      "id": "7307871a-b13a-497f-b9b9-711920adb456",
+      "name": "Dispatch GitHub CPU Preflight",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        2440,
+        360
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.github.com/repos/victorikaraoha23/shortform-content-pipeline/actions/workflows/production.yml/dispatches",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { ref: \"main\", inputs: { story_package_path: $(\"Parse and Validate Story Package\").first().json.repoPath, scene_ids: \"all\", confirm_gpu_spend: \"false\" } } }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000,
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "githubApi": {
+          "id": "n7jUeXRd8ZbdEArn",
+          "name": "GitHub account"
+        }
+      }
+    },
+    {
+      "id": "c744a4bb-0f21-4f6a-bf2a-e7d3f7273ea8",
+      "name": "Return Submission Receipt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2720,
+        360
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const p=$('Parse and Validate Story Package').first().json;const c=$('Commit Story Package to GitHub').first().json;return [{json:{status:'submitted_for_cpu_preflight',project_id:p.projectId,title:p.title,scene_count:p.sceneCount,story_package_path:p.repoPath,github_commit_sha:c.commit?.sha??null,github_blob_sha:c.content?.sha??null,gpu_authorized:false,paid_video_generation_started:false,ci_workflow:'production.yml',next_step:'Check the GitHub Actions CPU preflight run.'}}];"
+      }
+    },
+    {
+      "id": "a6ad3841-16c7-42b1-adf0-1fd6caff3e85",
+      "name": "CPU Preflight Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        240,
+        520
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "fcbb5597-f5ab-4cd0-9f21-40700b187b9d",
+      "name": "Load Story Director Skill Pack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        1040,
+        360
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.github.com/repos/victorikaraoha23/shortform-content-pipeline/contents/agent/skills/shortform-director.md?ref=main",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "githubApi": {
+          "id": "n7jUeXRd8ZbdEArn",
+          "name": "GitHub account"
+        }
+      }
+    },
+    {
+      "id": "2cb6794e-44a2-47e3-be7a-702bd4a4f922",
+      "name": "Build Story Director Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        360
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const base=$('Normalize Story Request').first().json;\nconst raw=$input.first()?.json??{};\nconst encoded=String(raw.content??'').replace(/\\s/g,'');\nif(!encoded) throw new Error('GitHub returned no skill-pack content. Refusing to generate without the director skills.');\nconst skills=Buffer.from(encoded,'base64').toString('utf8').trim();\nif(skills.length<1000) throw new Error('Director skill pack is unexpectedly short. Refusing to generate with incomplete creative instructions.');\nif(!raw.sha) throw new Error('GitHub did not return the skill-pack blob SHA; refusing an untraceable generation.');\nconst assignment=[\n'## Current assignment',\n'Creative brief: '+base.brief,\n'Working title: '+base.title,\n'Project ID (copy exactly): '+base.projectId,\n'Visual direction: '+base.visualStyle,\n'',\n'Create the complete story yourself. Do not return an outline or ask for more input.',\n'Return one JSON object only. Required fields: schema_version=\"1.0.0\", project_id, title, narration:{text}, scenes:[{id,narration,visual}].',\n'Use optional story-specific characters, visual_style, audio, camera_direction, narration_direction, story_beat and duration_guidance where they materially improve production.',\n'The top-level narration.text must equal all scene narration strings joined in order with single spaces.',\n'Creative quality gate: the protagonist must want something specific, face a real obstacle, and make choices that cause escalating consequences. Every major beat must change the situation. Build to a genuinely surprising visual twist that is planted earlier and recontextualizes the story. The ending must resolve the protagonist goal in an unexpected way. A sequence of quirky images, a simple journey, or merely arriving at a destination is not a complete story. Reject generic happy endings, arbitrary absurdity and unearned reveals. Internally critique and rewrite the weakest beats before returning. Run a scene-by-scene redundancy audit: every scene must add new information, a new decision, a changed obstacle, a consequence or a payoff. Never repeat a prior scene narration or restate the same obstacle. Ensure the final beat pays off a planted setup and is more specific than simply reaching the destination. Before returning, check that no narration sentence is duplicated, the protagonist goal is achieved or deliberately transformed, and the story central rule remains consistent.',\n'Continuity gate: never violate the premise central rule to force a resolution. If the elevator only travels sideways, it must not suddenly travel vertically. Keep character identity, appearance, pronouns, props and geography consistent across scenes. Visuals must be filmable and must not include title cards, text overlays, captions or readable signage.',\n'Let the story determine its runtime, scene count and pacing. Do not target a duration, pad scenes, or stretch a short premise. Prefer the shortest runtime that delivers a complete, satisfying story; longer stories are justified only when each additional beat materially advances the plot. This channel publishes vertical YouTube Shorts, so keep the finished runtime at or below 180 seconds, but do not aim near that limit.',\n'Keep the output complete and valid JSON.'\n].join('\\n');\nreturn [{json:{...base,systemMessage:skills,modelPrompt:assignment,skillPackRef:raw.sha}}];"
+      }
+    },
+    {
+      "id": "89e499e5-46c2-4b93-90ea-3ac0a0afc3e6",
+      "name": "Story Director Failure Handler",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1840,
+        560
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const x=$input.first()?.json??{};const detail=String(x.error?.message??x.message??x.description??'Both configured story-generation models failed or returned no usable result.');throw new Error('STORY_DIRECTOR_FAILED: '+detail+' — no story was committed and no production workflow was dispatched. Check NVIDIA model availability, quota and API account status.');"
+      }
+    },
+    {
+      "id": "47912789-58f9-46c5-910d-abcdeec49fcd",
+      "name": "Dispatch Existing Story CPU Preflight",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -640,
+        720
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.github.com/repos/victorikaraoha23/shortform-content-pipeline/actions/workflows/production.yml/dispatches",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { ref: 'main', inputs: { story_package_path: 'stories/submissions/the-elevator-that-only-went-sideways-17865.json', scene_ids: 'all', confirm_gpu_spend: 'false' } } }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000,
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "githubApi": {
+          "id": "n7jUeXRd8ZbdEArn",
+          "name": "GitHub account"
+        }
+      }
+    },
+    {
+      "id": "47c1a216-d68b-43d4-a0e4-fd0ca10a4d91",
+      "name": "NVIDIA Story Writer HTTP",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        1600,
+        360
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://integrate.api.nvidia.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "nvidiaApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { model: 'nvidia/nemotron-3.5-lightning-30b-a3b', messages: [ { role: 'system', content: $('Build Story Director Context').first().json.systemMessage }, { role: 'user', content: $('Build Story Director Context').first().json.modelPrompt } ], temperature: 0.8, top_p: 0.9, max_tokens: 10000, stream: false, chat_template_kwargs: { enable_thinking: false } } }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "nvidiaApi": {
+          "id": "YX5QWgZzVmrNJnwP",
+          "name": "NVIDIA Nemotron account"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": false
+    },
+    {
+      "id": "d8270f5f-c5cf-49ed-9131-662948b3925b",
+      "name": "NVIDIA Story Editor HTTP",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        1880,
+        360
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://integrate.api.nvidia.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "nvidiaApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { model: 'nvidia/nemotron-3.5-lightning-30b-a3b', messages: [ { role: 'system', content: $('Build Story Director Context').first().json.systemMessage + '\\n\\nYou are the independent executive story editor. Resolve every issue in the critic report with material story changes. Return the complete revised story JSON. Do not include self-scores or an editor_review field. The workflow independently checks that every critic-flagged scene is materially rewritten or removed. Preserve immutable premise rules, causal logic, character continuity, planted setup and fair surprising payoff.' }, { role: 'user', content: 'Rewrite this draft using the critic report as mandatory change requests. Change every flagged scene materially. You may replace the premise entirely if needed. No filler, repeated beats or contradictions. Do not repeat the same action in adjacent scenes. Every scene must change the situation, reveal information, escalate stakes, or deliver payoff. Runtime adaptive; do not target a fixed duration. Return valid JSON only with schema_version=\"1.0.0\", exact project_id, title, narration:{text}, scenes:[{id,narration,visual}], and no editor_review field. narration.text must equal ordered scene narration joined with single spaces.\\n\\nCRITIC REPORT:\\n' + $('Validate Independent Critique').first().json.critiqueText + '\\n\\nORIGINAL DRAFT:\\n' + $('NVIDIA Story Writer HTTP').first().json.choices[0].message.content } ], temperature: 0.35, top_p: 0.85, max_tokens: 14000, stream: false, chat_template_kwargs: { enable_thinking: false } } }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 180000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        },
+        "parameters": {
+          "jsonBody": "={{ { model: 'nvidia/nemotron-3.5-lightning-30b-a3b', messages: [ { role: 'system', content: $('Build Story Director Context').first().json.systemMessage + '\\n\\nYou are the independent executive story editor. Resolve every issue in the critic report with material story changes. Return complete story JSON plus editor_review. EXACT REQUIRED SHAPE: { verdict: \"approved\", scores: { causal_coherence: 4, escalation: 4, originality: 4, scene_necessity: 4, premise_consistency: 4, payoff: 4 }, selected_premise_summary: \"at least 30 characters\", issues_fixed: [\"specific material fix 1\", \"specific material fix 2\"] }. scores MUST be an object with all six exact keys, each a numeric value from 1 to 5. Do not return scores as an array. Score honestly; if any dimension is below 4, keep revising before returning. Never fabricate fixes. Preserve immutable premise rules, causal logic, character continuity, planted setup and fair surprising payoff.' }, { role: 'user', content: 'Rewrite this draft using the critic report as mandatory change requests. Change every flagged scene materially. You may replace the premise entirely if needed. No filler, repeated beats or contradictions. Do not repeat the same action in adjacent scenes: if one scene opens a door and reveals a kitchen, the next must advance the encounter rather than repeat opening that same door. Remove a flagged scene entirely when removal is the cleanest fix; do not preserve it merely to keep scene IDs. Every remaining scene must cause a new event, reveal information, escalate stakes, or deliver payoff. Runtime adaptive; do not target a fixed duration. Return valid JSON only with schema_version=\"1.0.0\", exact project_id, title, narration:{text}, scenes:[{id,narration,visual}], and editor_review. narration.text must equal ordered scene narration joined with single spaces.\\n\\nCRITIC REPORT:\\n' + $('Validate Independent Critique').first().json.critiqueText + '\\n\\nORIGINAL DRAFT:\\n' + $('NVIDIA Story Writer HTTP').first().json.choices[0].message.content } ], temperature: 0.35, top_p: 0.85, max_tokens: 14000, stream: false, chat_template_kwargs: { enable_thinking: false } } }}"
+        }
+      },
+      "credentials": {
+        "nvidiaApi": {
+          "id": "YX5QWgZzVmrNJnwP",
+          "name": "NVIDIA Nemotron account"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": false
+    },
+    {
+      "id": "1f27aa98-d5cc-424c-b15f-a4a932faf3c0",
+      "name": "NVIDIA Independent Story Critic",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        1810,
+        80
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://integrate.api.nvidia.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "nvidiaApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { model: 'nvidia/nemotron-3.5-lightning-30b-a3b', messages: [ { role: 'system', content: 'You are a severe independent screenplay critic. Return valid JSON only: {\"verdict\":\"rewrite_required\",\"issues\":[{\"scene_id\":\"existing-id\",\"severity\":\"critical|major\",\"problem\":\"specific defect\",\"evidence\":\"precise evidence\",\"required_change\":\"concrete fix\"}]}. Identify at least two substantive scene-specific defects. Check causal gaps, premise contradictions, repeated beats, weak goal, unearned twist and missing setup/payoff. Never invent scene IDs. Do not rewrite, score or approve.' }, { role: 'user', content: 'Critique this story draft and identify its highest-impact structural defects.\\n\\n' + $('NVIDIA Story Writer HTTP').first().json.choices[0].message.content } ], temperature: 0.2, top_p: 0.8, max_tokens: 4500, stream: false, chat_template_kwargs: { enable_thinking: false } } }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "nvidiaApi": {
+          "id": "YX5QWgZzVmrNJnwP",
+          "name": "NVIDIA Nemotron account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "a4b49e28-8bcd-40b9-a6e7-e4e53a8bb499",
+      "name": "Validate Independent Critique",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2040,
+        80
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const parseModelJson=(value)=>{let s=String(value??'').trim().replace(/^```(?:json)?\\s*/i,'').replace(/\\s*```$/,'');s=s.replace(/\"duration_(\\d+(?:\\.\\d+)?) seconds\"/g,'\"duration_guidance\": \"$1 seconds\"');return JSON.parse(s)};const raw=$input.first()?.json??{};const content=raw.choices?.[0]?.message?.content??raw.output??raw.text??raw.response;let parsed=content;if(typeof content==='string'){try{parsed=parseModelJson(content)}catch(e){throw new Error('CRITIC_GATE_REJECTED: invalid JSON: '+e.message)}}if(parsed?.verdict!=='rewrite_required'||!Array.isArray(parsed.issues)||parsed.issues.length<2)throw new Error('CRITIC_GATE_REJECTED: critic must return at least two scene-specific issues.');const draftText=$('NVIDIA Story Writer HTTP').first().json.choices?.[0]?.message?.content??'';let draft;try{draft=parseModelJson(draftText)}catch(e){throw new Error('CRITIC_GATE_REJECTED: writer draft invalid JSON.')}const ids=new Set((draft.scenes??[]).map(s=>s.id));for(const issue of parsed.issues){if(!ids.has(issue.scene_id)||!['critical','major'].includes(issue.severity)||!String(issue.problem??'').trim()||!String(issue.required_change??'').trim())throw new Error('CRITIC_GATE_REJECTED: issue must identify an existing scene and a concrete fix.')}return [{json:{critiqueText:JSON.stringify(parsed),critique:parsed}}];",
+        "parameters": {
+          "jsCode": "const parseModelJson=(value)=>{let s=String(value??'').trim().replace(/^```(?:json)?\\s*/i,'').replace(/\\s*```$/,'');s=s.replace(/\"duration_(\\d+(?:\\.\\d+)?) seconds\"/g,'\"duration_guidance\": \"$1 seconds\"');return JSON.parse(s)};const raw=$input.first()?.json??{};const content=raw.choices?.[0]?.message?.content??raw.output??raw.text??raw.response;let parsed=content;if(typeof content==='string'){try{parsed=parseModelJson(content)}catch(e){throw new Error('CRITIC_GATE_REJECTED: invalid JSON: '+e.message)}}if(parsed?.verdict!=='rewrite_required'||!Array.isArray(parsed.issues)||parsed.issues.length<2)throw new Error('CRITIC_GATE_REJECTED: critic must return at least two scene-specific issues.');const draftText=$('NVIDIA Story Writer HTTP').first().json.choices?.[0]?.message?.content??'';let draft;try{draft=parseModelJson(draftText)}catch(e){throw new Error('CRITIC_GATE_REJECTED: writer draft invalid JSON.')}const ids=new Set((draft.scenes??[]).map(s=>s.id));for(const issue of parsed.issues){if(!ids.has(issue.scene_id)||!['critical','major'].includes(issue.severity)||!String(issue.problem??'').trim()||!String(issue.required_change??'').trim())throw new Error('CRITIC_GATE_REJECTED: issue must identify an existing scene and a concrete fix.')}return [{json:{critiqueText:JSON.stringify(parsed),critique:parsed}}];"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Submit Story Package": {
+      "main": [
+        [
+          {
+            "node": "Normalize Story Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse and Validate Story Package": {
+      "main": [
+        [
+          {
+            "node": "Commit Story Package to GitHub",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Commit Story Package to GitHub": {
+      "main": [
+        [
+          {
+            "node": "Dispatch GitHub CPU Preflight",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dispatch GitHub CPU Preflight": {
+      "main": [
+        [
+          {
+            "node": "Return Submission Receipt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Story Request": {
+      "main": [
+        [
+          {
+            "node": "Load Story Director Skill Pack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Story Director Skill Pack": {
+      "main": [
+        [
+          {
+            "node": "Build Story Director Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CPU Preflight Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Dispatch Existing Story CPU Preflight",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Story Director Context": {
+      "main": [
+        [
+          {
+            "node": "NVIDIA Story Writer HTTP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "NVIDIA Story Writer HTTP": {
+      "main": [
+        [
+          {
+            "node": "NVIDIA Independent Story Critic",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Story Director Failure Handler",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "NVIDIA Story Editor HTTP": {
+      "main": [
+        [
+          {
+            "node": "Parse and Validate Story Package",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Story Director Failure Handler",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "NVIDIA Independent Story Critic": {
+      "main": [
+        [
+          {
+            "node": "Validate Independent Critique",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Story Director Failure Handler",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Independent Critique": {
+      "main": [
+        [
+          {
+            "node": "NVIDIA Story Editor HTTP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "saveExecutionProgress": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "executionTimeout": 900
+  }
+}
