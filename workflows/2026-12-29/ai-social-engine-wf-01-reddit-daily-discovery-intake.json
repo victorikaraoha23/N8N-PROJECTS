@@ -1,0 +1,176 @@
+{
+  "name": "AI Social Engine — WF-01 Reddit Daily Discovery Intake",
+  "nodes": [
+    {
+      "id": "2cdb5636-1eac-4a30-a5cb-20e2fd5ec9e8",
+      "name": "Start Small Reddit Collection",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "5a706b8a-d195-4fa9-977e-495e1fdc31ce",
+      "name": "Trigger Bright Data Reddit Keyword Collection",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.brightdata.com/datasets/v3/trigger",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "brightdataApi",
+        "sendQuery": true,
+        "specifyQuery": "keypair",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "dataset_id",
+              "value": "gd_lvz8ah06191smkebj4"
+            },
+            {
+              "name": "type",
+              "value": "discover_new"
+            },
+            {
+              "name": "discover_by",
+              "value": "keyword"
+            },
+            {
+              "name": "format",
+              "value": "json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "[{\"keyword\":\"AI tools\",\"date\":\"Past week\",\"num_of_posts\":5},{\"keyword\":\"SaaS\",\"date\":\"Past week\",\"num_of_posts\":5},{\"keyword\":\"workflow automation\",\"date\":\"Past week\",\"num_of_posts\":5}]",
+        "options": {}
+      },
+      "credentials": {
+        "brightdataApi": {
+          "id": "l5yOfpHzFED5RbQf",
+          "name": "BrightData account"
+        }
+      }
+    },
+    {
+      "id": "690bd300-f020-46f7-bccc-0b546043c083",
+      "name": "Daily Reddit Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        240
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 8,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "623e9089-c2e2-45c1-bbf1-602cc2f5e52c",
+      "name": "Log Reddit Snapshot Start",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "create",
+        "tableId": "system_events",
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "event_type",
+              "fieldValue": "reddit_snapshot_started"
+            },
+            {
+              "fieldId": "severity",
+              "fieldValue": "info"
+            },
+            {
+              "fieldId": "entity_type",
+              "fieldValue": "reddit_snapshot"
+            },
+            {
+              "fieldId": "message",
+              "fieldValue": "Bright Data Reddit collection started"
+            },
+            {
+              "fieldId": "details",
+              "fieldValue": "={{ { snapshot_id: $json.snapshot_id, dataset_id: 'gd_lvz8ah06191smkebj4' } }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "EbCCRRYplsxYaiQW",
+          "name": "AI Social Engine Supabase"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Start Small Reddit Collection": {
+      "main": [
+        [
+          {
+            "node": "Trigger Bright Data Reddit Keyword Collection",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily Reddit Schedule": {
+      "main": [
+        [
+          {
+            "node": "Trigger Bright Data Reddit Keyword Collection",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger Bright Data Reddit Keyword Collection": {
+      "main": [
+        [
+          {
+            "node": "Log Reddit Snapshot Start",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "timezone": "Africa/Lagos",
+    "saveExecutionProgress": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none"
+  }
+}
