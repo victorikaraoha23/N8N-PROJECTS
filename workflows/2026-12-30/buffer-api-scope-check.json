@@ -1,0 +1,131 @@
+{
+  "name": "Buffer API Scope Check",
+  "nodes": [
+    {
+      "id": "3f904cc7-5e03-4ab5-a17b-7a718ca1d278",
+      "name": "Manual Scope Check",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "7db258b3-a831-429c-a4fd-6556c9c5c07c",
+      "name": "Check Buffer Asset Upload Scope",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        540,
+        200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://uploads.buffer.com/uploads/url",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "wait=5"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": {
+          "url": "https://example.com/nonexistent-buffer-scope-check.mp4",
+          "metadata": {
+            "filename": "scope-check.mp4",
+            "organizationId": "6af7617f94d1fbd8a65c9f8c"
+          }
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "QhQSGRVfaRCEziYJ",
+          "name": "Buffer API"
+        }
+      }
+    },
+    {
+      "id": "527552dd-8763-4d19-a561-8c3ff3c2ff23",
+      "name": "Check Buffer Asset Read Scope",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        840,
+        200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.buffer.com",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": {
+          "query": "query AssetReadScopeCheck { assets(input: { organizationId: \"6af7617f94d1fbd8a65c9f8c\", ids: [\"000000000000000000000000\"] }) { edges { node { id status } } } }"
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "QhQSGRVfaRCEziYJ",
+          "name": "Buffer API"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Manual Scope Check": {
+      "main": [
+        [
+          {
+            "node": "Check Buffer Asset Upload Scope",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Buffer Asset Upload Scope": {
+      "main": [
+        [
+          {
+            "node": "Check Buffer Asset Read Scope",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  }
+}
