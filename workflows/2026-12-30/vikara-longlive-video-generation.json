@@ -1,0 +1,121 @@
+{
+  "name": "Vikara LongLive Video Generation",
+  "nodes": [
+    {
+      "id": "68d671cb-69ca-487e-9118-bd2330f44fb9",
+      "name": "Submit LongLive Video",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        240,
+        240
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "longlive/generate",
+        "responseMode": "lastNode",
+        "options": {},
+        "authentication": "headerAuth"
+      },
+      "webhookId": "6eec175b-977f-4973-8256-efd127a4b73d"
+    },
+    {
+      "id": "329ff089-986c-4dcc-8614-e6d0990cd916",
+      "name": "Queue LongLive Generation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        560,
+        240
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://REPLACE-WITH-MODAL-API-URL/v1/generate",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ prompts: $json.body.prompts, duration_seconds: $json.body.duration_seconds || 60, seed: $json.body.seed || 42, request_id: $json.body.request_id }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1500
+    },
+    {
+      "id": "3d658f7f-c8de-4388-a878-f5b8b1e046a8",
+      "name": "Check LongLive Job",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        240,
+        520
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "longlive/status",
+        "responseMode": "lastNode",
+        "options": {},
+        "authentication": "headerAuth"
+      },
+      "webhookId": "4fa06a36-9732-4580-9072-f168cf4a3fa2"
+    },
+    {
+      "id": "36a2dfac-af2a-48ac-b9ea-d9d75149894e",
+      "name": "Fetch LongLive Job Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        560,
+        520
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ \"https://REPLACE-WITH-MODAL-API-URL/v1/jobs/\" + encodeURIComponent($json.query.job_id) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1500
+    }
+  ],
+  "connections": {
+    "Submit LongLive Video": {
+      "main": [
+        [
+          {
+            "node": "Queue LongLive Generation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check LongLive Job": {
+      "main": [
+        [
+          {
+            "node": "Fetch LongLive Job Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "timezone": "Africa/Lagos",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none",
+    "executionTimeout": 120
+  }
+}
