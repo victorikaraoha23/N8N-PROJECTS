@@ -1,0 +1,110 @@
+{
+  "name": "Vikara Animation — Cloudflare Token Verify",
+  "nodes": [
+    {
+      "id": "d5b63b85-0a9f-4dec-897d-e836b717a7a8",
+      "name": "Verify Cloudflare Token",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "vikara/animation/token-verify",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode"
+      },
+      "webhookId": "f1e1d87c-ff94-4ba1-ac07-dceefe70541b",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "Qb1UnrVyr7WSXNQR",
+          "name": "Header Auth account 2"
+        }
+      }
+    },
+    {
+      "id": "204ad416-84e7-4946-87a9-4e5c8b6dbfb7",
+      "name": "Download QA Contact Sheet",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://vikara-animation-asset-gateway.victorikaraoha23.workers.dev/v1/jobs/' + $json.body.jobId + '/object?key=' + encodeURIComponent($json.body.key) }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "cloudflareApi",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          },
+          "timeout": 120000
+        }
+      },
+      "credentials": {
+        "cloudflareApi": {
+          "id": "P2qRQ8KyOYScOvCM",
+          "name": "Cloudflare account"
+        },
+        "httpHeaderAuth": {
+          "id": "zwSsIJg1W2BcfaAG",
+          "name": "n8n API"
+        },
+        "githubApi": {
+          "id": "n7jUeXRd8ZbdEArn",
+          "name": "GitHub account"
+        }
+      }
+    },
+    {
+      "id": "d8d90f4e-febb-46ba-859f-628c19b0faf2",
+      "name": "Return Verification Metadata",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const buffer = await this.helpers.getBinaryDataBuffer(0, 'data'); const item = $input.first(); return [{ json: { mimeType: item.binary?.data?.mimeType || 'image/jpeg', byteLength: buffer.length, base64: buffer.toString('base64') } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Verify Cloudflare Token": {
+      "main": [
+        [
+          {
+            "node": "Download QA Contact Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download QA Contact Sheet": {
+      "main": [
+        [
+          {
+            "node": "Return Verification Metadata",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  }
+}
