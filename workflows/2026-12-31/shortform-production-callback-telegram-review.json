@@ -1,0 +1,272 @@
+{
+  "name": "Shortform — Production Callback & Telegram Review",
+  "nodes": [
+    {
+      "id": "cc3f9c46-c966-40f8-a553-a9831a815072",
+      "name": "Receive Final Video from Production",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "shortform/video/ready",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {
+          "responseCode": {
+            "values": {
+              "responseCode": 200
+            }
+          },
+          "responseData": "{\"accepted\":true,\"status\":\"REVIEW_QUEUED\"}"
+        }
+      },
+      "webhookId": "aa0cafc0-cbd8-4549-b5f4-ce02d3435f1c",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "Qb1UnrVyr7WSXNQR",
+          "name": "Header Auth account 2"
+        }
+      }
+    },
+    {
+      "id": "e8198d8c-2675-45a4-b068-7866d19163de",
+      "name": "Validate and Prepare Review Package",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const incoming=$input.first()?.json??{};const b=incoming.body??incoming;const projectId=String(b.project_id??'').trim(),title=String(b.title??'').trim(),videoUrl=String(b.video_url??'').trim(),caption=String(b.caption??'').trim();if(!projectId||!title||!videoUrl)throw new Error('Required: project_id, title, video_url.');let u;try{u=new URL(videoUrl)}catch(e){throw new Error('video_url must be HTTPS')}if(u.protocol!=='https:')throw new Error('video_url must be HTTPS');const timezone=String(b.timezone??'Africa/Lagos');if(timezone!=='Africa/Lagos')throw new Error('timezone must be Africa/Lagos');let scheduledAt=String(b.scheduled_at??'').trim();if(!scheduledAt){const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Lagos',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const v=Object.fromEntries(parts.filter(x=>['year','month','day'].includes(x.type)).map(x=>[x.type,x.value]));let slot=Date.UTC(Number(v.year),Number(v.month)-1,Number(v.day),17,0,0);if(slot<=Date.now())slot+=86400000;scheduledAt=new Date(slot).toISOString();}const ms=Date.parse(scheduledAt);if(!Number.isFinite(ms)||ms<=Date.now())throw new Error('scheduled_at must be a valid future timestamp.');const hashtags=String(b.hashtags??'').trim().slice(0,120);const thumbnailUrl=String(b.thumbnail_url??'').trim();if(thumbnailUrl){let t;try{t=new URL(thumbnailUrl)}catch(e){throw new Error('thumbnail_url must be HTTPS')}if(t.protocol!=='https:')throw new Error('thumbnail_url must be HTTPS')}const reviewId=(projectId+'-'+$execution.id).replace(/[^a-zA-Z0-9-]/g,'').slice(0,120);const label=new Date(ms).toLocaleString('en-NG',{timeZone:'Africa/Lagos',dateStyle:'full',timeStyle:'short'});const finalCaption=(caption||title).slice(0,420);const telegramCaption='VIDEO READY FOR APPROVAL\\\\n\\\\n'+title.slice(0,120)+'\\\\n\\\\nProposed publish time (Africa/Lagos): '+label+'\\\\n\\\\n'+finalCaption+(hashtags?'\\\\n\\\\n'+hashtags:'')+'\\\\n\\\\nReview ID: '+reviewId+'\\\\nReply /shortapprove '+reviewId+' to approve.\\\\nReply /shortreject '+reviewId+' to reject.\\\\nReply /shortrevise '+reviewId+' <notes> to request changes.\\\\n\\\\nNothing publishes until you approve this exact version.';if(telegramCaption.length>1024)throw new Error('Telegram review caption exceeds 1024 characters after truncation.');return [{json:{review_id:reviewId,project_id:projectId,title,video_url:videoUrl,thumbnail_url:thumbnailUrl,caption:finalCaption,hashtags,scheduled_at:new Date(ms).toISOString(),timezone,status:'awaiting_approval',version:Number(b.version??1),telegram_caption:telegramCaption}}];"
+      }
+    },
+    {
+      "id": "d3f69d6e-2600-4c53-973a-eaeda36d02fb",
+      "name": "Persist Pending Video Review",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "CAH9NeO3Uw8OvC7n"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "review_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.review_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "review_id": "={{ $json.review_id }}",
+            "project_id": "={{ $json.project_id }}",
+            "title": "={{ $json.title }}",
+            "video_url": "={{ $json.video_url }}",
+            "thumbnail_url": "={{ $json.thumbnail_url }}",
+            "caption": "={{ $json.caption }}",
+            "hashtags": "={{ $json.hashtags }}",
+            "scheduled_at": "={{ $json.scheduled_at }}",
+            "timezone": "Africa/Lagos",
+            "status": "awaiting_approval",
+            "version": "={{ $json.version }}"
+          },
+          "schema": [
+            {
+              "id": "review_id",
+              "displayName": "review_id",
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "project_id",
+              "displayName": "project_id",
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "video_url",
+              "displayName": "video_url",
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "thumbnail_url",
+              "displayName": "thumbnail_url",
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "caption",
+              "displayName": "caption",
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "hashtags",
+              "displayName": "hashtags",
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "scheduled_at",
+              "displayName": "scheduled_at",
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "timezone",
+              "displayName": "timezone",
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "version",
+              "displayName": "version",
+              "type": "number",
+              "canBeUsedToMatch": false
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "4c27be03-ea36-4d57-9ea4-0199c749de1b",
+      "name": "Send Video Draft to Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        672,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendVideo",
+        "chatId": "7392605484",
+        "file": "={{ $(\"Validate and Prepare Review Package\").first().json.video_url }}",
+        "additionalFields": {
+          "caption": "={{ $(\"Validate and Prepare Review Package\").first().json.telegram_caption }}",
+          "supportsStreaming": true
+        },
+        "binaryData": false
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "C5JoAfPySvWPeFQK",
+          "name": "AI Social Engine Telegram"
+        }
+      },
+      "webhookId": "774799f6-d6e5-468e-b068-a2fe1c4c6e40",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "b66b4720-48e5-4685-a559-78213f9647cf",
+      "name": "Send Video Download Link Fallback",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1080,
+        520
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "7392605484",
+        "text": "={{ 'VIDEO READY — Telegram could not attach the MP4 as a video. Download it here (private link expires in 24 hours):\\\\n\\\\n'+$(\"Validate and Prepare Review Package\").first().json.video_url+'\\\\n\\\\n'+$(\"Validate and Prepare Review Package\").first().json.telegram_caption }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "C5JoAfPySvWPeFQK",
+          "name": "AI Social Engine Telegram"
+        }
+      },
+      "webhookId": "01b1adbf-48cb-47c6-bb33-42c8adaca77b"
+    }
+  ],
+  "connections": {
+    "Receive Final Video from Production": {
+      "main": [
+        [
+          {
+            "node": "Validate and Prepare Review Package",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate and Prepare Review Package": {
+      "main": [
+        [
+          {
+            "node": "Persist Pending Video Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Persist Pending Video Review": {
+      "main": [
+        [
+          {
+            "node": "Send Video Draft to Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Video Draft to Telegram": {
+      "main": [
+        null,
+        [
+          {
+            "node": "Send Video Download Link Fallback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  }
+}
