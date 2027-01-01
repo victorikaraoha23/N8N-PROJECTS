@@ -1,0 +1,58 @@
+{
+  "name": "AI Social Engine — Bright Data Reddit Test",
+  "nodes": [
+    {
+      "id": "3e8c6938-3b28-4e67-bb3a-029b8bed5a9a",
+      "name": "Run Reddit Dataset Test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "7c91dda4-fa85-4434-ab34-1ccb016f3455",
+      "name": "Check Bright Data Reddit Posts Dataset",
+      "type": "@brightdata/n8n-nodes-brightdata.brightData",
+      "typeVersion": 1,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "resource": "marketplaceDataset",
+        "operation": "getDatasetMetadata",
+        "dataset_id": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gd_lvz8ah06191smkebj4"
+        }
+      },
+      "credentials": {
+        "brightdataApi": {
+          "id": "l5yOfpHzFED5RbQf",
+          "name": "BrightData account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Run Reddit Dataset Test": {
+      "main": [
+        [
+          {
+            "node": "Check Bright Data Reddit Posts Dataset",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  }
+}
