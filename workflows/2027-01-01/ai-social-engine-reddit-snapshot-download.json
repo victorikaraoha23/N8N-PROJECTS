@@ -1,0 +1,57 @@
+{
+  "name": "AI Social Engine — Reddit Snapshot Download",
+  "nodes": [
+    {
+      "id": "50361151-fb1b-4122-ae4c-35a59d2979c1",
+      "name": "Download Reddit Snapshot",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "f5218577-0784-48a5-a5b1-92b939fba6d2",
+      "name": "Download Completed Reddit Snapshot",
+      "type": "@brightdata/n8n-nodes-brightdata.brightData",
+      "typeVersion": 1,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "resource": "webScrapper",
+        "operation": "downloadSnapshot",
+        "snapshot_id": "sd_mx0fs3k21iw2m5ps5k",
+        "format": "json",
+        "split_into_parts": false,
+        "compress": false
+      },
+      "credentials": {
+        "brightdataApi": {
+          "id": "l5yOfpHzFED5RbQf",
+          "name": "BrightData account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Download Reddit Snapshot": {
+      "main": [
+        [
+          {
+            "node": "Download Completed Reddit Snapshot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  }
+}
